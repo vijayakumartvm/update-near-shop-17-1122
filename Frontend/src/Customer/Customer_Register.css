@@ -1,0 +1,499 @@
+.ns-customer-register-page {
+    min-height: 100vh;
+    background: #f3f8ef;
+    color: #183b2d;
+    display: flex;
+    flex-direction: column;
+    font-family: inherit;
+}
+
+.ns-customer-register-header {
+    min-height: 76px;
+    padding: 0 clamp(18px, 5vw, 76px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #fff;
+    border-bottom: 1px solid #e7eee3;
+}
+
+.ns-customer-register-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: #164b32;
+    font-size: 25px;
+    font-weight: 850;
+    letter-spacing: -.8px;
+}
+
+.ns-customer-register-brand>span:last-child>span {
+    color: #79a92b;
+}
+
+.ns-customer-register-mark {
+    width: 39px;
+    height: 39px;
+    border-radius: 12px;
+    background: #eaf5df;
+    color: #43812e;
+    display: grid;
+    place-items: center;
+}
+
+.ns-customer-register-secure {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #64806a;
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.ns-customer-register-main {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 42px 20px;
+}
+
+.ns-customer-register-card {
+    width: min(100%, 1050px);
+    min-height: 650px;
+    background: #fff;
+    border: 1px solid #e6eee2;
+    border-radius: 22px;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    box-shadow: 0 18px 55px rgba(30, 75, 43, .09);
+}
+
+.ns-customer-register-intro {
+    padding: 58px 52px;
+    background: linear-gradient(145deg, #174b32, #276c3d 62%, #659a39);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+}
+
+.ns-customer-register-intro::after {
+    content: "";
+    position: absolute;
+    width: 330px;
+    height: 330px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    border-radius: 50%;
+    right: -145px;
+    bottom: -145px;
+    box-shadow: 0 0 0 35px rgba(255, 255, 255, .035), 0 0 0 75px rgba(255, 255, 255, .025);
+}
+
+.ns-customer-register-pill {
+    width: max-content;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 13px;
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-radius: 30px;
+    background: rgba(255, 255, 255, .1);
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 1px;
+}
+
+.ns-customer-register-intro h1 {
+    max-width: 430px;
+    margin: 25px 0 14px;
+    font-size: clamp(32px, 4vw, 45px);
+    line-height: 1.14;
+    letter-spacing: -1.5px;
+}
+
+.ns-customer-register-intro h1 span {
+    color: #c6ed8a;
+}
+
+.ns-customer-register-intro>p {
+    max-width: 390px;
+    margin: 0;
+    color: #e0eddf;
+    font-size: 13px;
+    line-height: 1.9;
+}
+
+.ns-customer-register-points {
+    display: grid;
+    gap: 20px;
+    margin-top: 38px;
+}
+
+.ns-customer-register-points>div {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+}
+
+.ns-customer-register-points>div>span {
+    width: 27px;
+    height: 27px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #c8ec91;
+    color: #245a31;
+    font-weight: 900;
+}
+
+.ns-customer-register-points p {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+}
+
+.ns-customer-register-points strong {
+    font-size: 12px;
+}
+
+.ns-customer-register-points small {
+    font-size: 11px;
+    color: #d7e7d6;
+}
+
+.ns-customer-register-form-panel {
+    padding: 45px clamp(28px, 5vw, 65px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.ns-customer-register-heading>span {
+    font-size: 10px;
+    letter-spacing: 1.6px;
+    font-weight: 800;
+    color: #78a33d;
+}
+
+.ns-customer-register-heading h2 {
+    margin: 10px 0 8px;
+    font-size: 30px;
+    letter-spacing: -.8px;
+    color: #183b2d;
+}
+
+.ns-customer-register-heading p {
+    margin: 0;
+    color: #849087;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.ns-customer-register-form {
+    display: grid;
+    gap: 15px;
+    margin-top: 25px;
+}
+
+.ns-customer-register-field {
+    display: grid;
+    gap: 8px;
+}
+
+.ns-customer-register-field>span {
+    font-size: 12px;
+    font-weight: 700;
+    color: #284b37;
+}
+
+.ns-customer-register-field>span small {
+    color: #89958a;
+    font-weight: 400;
+}
+
+.ns-customer-register-input {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 13px;
+    border: 1px solid #dfe8dc;
+    border-radius: 9px;
+    color: #829184;
+    transition: .2s;
+}
+
+.ns-customer-register-input:focus-within {
+    border-color: #78a83b;
+    box-shadow: 0 0 0 3px rgba(120, 168, 59, .12);
+}
+
+.ns-customer-register-input input {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #183b2d;
+    font-size: 12px;
+}
+
+.ns-customer-register-input input::placeholder {
+    color: #a0aaa0;
+}
+
+.ns-customer-register-eye {
+    width: 30px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: 0;
+    background: transparent;
+    color: #78877a;
+    cursor: pointer;
+}
+
+.ns-customer-register-error,
+.ns-customer-register-success {
+    margin: 0;
+    padding: 11px 12px;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.ns-customer-register-error {
+    border: 1px solid #f0caca;
+    background: #fff3f3;
+    color: #ad3030;
+}
+
+.ns-customer-register-success {
+    border: 1px solid #cce6c5;
+    background: #f1faed;
+    color: #347a35;
+}
+
+.ns-customer-register-submit {
+    height: 50px;
+    width: 100%;
+    padding: 0 17px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 0;
+    border-radius: 9px;
+    background: #39813a;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 750;
+    cursor: pointer;
+    transition: .2s;
+}
+
+.ns-customer-register-submit:hover {
+    background: #205f32;
+    transform: translateY(-1px);
+}
+
+.ns-customer-register-submit:disabled {
+    opacity: .65;
+    cursor: wait;
+    transform: none;
+}
+
+.ns-customer-register-bottom {
+    margin-top: 20px;
+    text-align: center;
+    color: #7c887e;
+    font-size: 11px;
+}
+
+.ns-customer-register-bottom p {
+    margin: 0 0 12px;
+}
+
+.ns-customer-register-bottom a {
+    color: #39813a;
+    font-weight: 750;
+    text-decoration: none;
+}
+
+.ns-customer-register-bottom a:hover {
+    text-decoration: underline;
+}
+
+.ns-customer-register-back {
+    font-size: 10px;
+    color: #7c887e !important;
+    font-weight: 600 !important;
+}
+
+.ns-customer-register-footer {
+    padding: 18px;
+    text-align: center;
+    background: #fff;
+    border-top: 1px solid #e7eee3;
+    color: #879188;
+    font-size: 10px;
+}
+
+@media (max-width: 760px) {
+    .ns-customer-register-header {
+        min-height: 65px;
+        padding: 0 17px;
+    }
+    .ns-customer-register-brand {
+        font-size: 22px;
+    }
+    .ns-customer-register-main {
+        padding: 20px 12px;
+        align-items: start;
+    }
+    .ns-customer-register-card {
+        grid-template-columns: 1fr;
+        max-width: 480px;
+    }
+    .ns-customer-register-intro {
+        padding: 30px 27px;
+    }
+    .ns-customer-register-intro h1 {
+        font-size: 31px;
+        margin: 18px 0 10px;
+    }
+    .ns-customer-register-points {
+        gap: 12px;
+        margin-top: 22px;
+    }
+    .ns-customer-register-form-panel {
+        padding: 34px 27px;
+    }
+    .ns-customer-register-heading h2 {
+        font-size: 27px;
+    }
+}
+
+@media (max-width: 390px) {
+    .ns-customer-register-secure {
+        font-size: 0;
+    }
+    .ns-customer-register-secure svg {
+        width: 20px;
+        height: 20px;
+    }
+    .ns-customer-register-intro {
+        padding: 25px 21px;
+    }
+    .ns-customer-register-form-panel {
+        padding: 30px 21px;
+    }
+}
+
+
+/* ==================================
+   NEARSHOP OTP VERIFICATION DESIGN
+================================== */
+
+.ns-customer-register-otp-info {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px;
+    background: #f1f8eb;
+    border: 1px solid #dcebd2;
+    border-radius: 10px;
+    color: #39813a;
+}
+
+.ns-customer-register-otp-info svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.ns-customer-register-otp-info p {
+    display: grid;
+    gap: 5px;
+    margin: 0;
+    color: #607764;
+    font-size: 11px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.ns-customer-register-otp-info strong {
+    color: #245b32;
+    font-size: 12px;
+}
+
+.ns-customer-register-otp-note {
+    margin: 0;
+    padding: 11px 12px;
+    border-radius: 8px;
+    background: #fff9e9;
+    border: 1px solid #f0e4bf;
+    color: #80682d;
+    font-size: 11px;
+    line-height: 1.7;
+}
+
+.ns-customer-register-back-step {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #dfe8dc;
+    border-radius: 9px;
+    background: #fff;
+    color: #39813a;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ns-customer-register-back-step:hover {
+    background: #f3f8ef;
+}
+
+.ns-customer-register-back-step:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+
+/* Registration alert improvements */
+
+.ns-customer-register-error,
+.ns-customer-register-success {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    animation: nsRegisterAlert .25s ease-in-out;
+}
+
+
+/* OTP input readability */
+
+.ns-customer-register-otp-info,
+.ns-customer-register-otp-note {
+    overflow-wrap: anywhere;
+}
+
+
+/* Alert animation */
+
+@keyframes nsRegisterAlert {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}

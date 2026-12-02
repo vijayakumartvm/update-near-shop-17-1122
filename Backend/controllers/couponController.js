@@ -4,6 +4,7 @@ import Order from "../models/Order.js";
 // Fields that an admin is allowed to create or update
 const couponFields = [
     "code",
+    "title",
     "description",
     "couponType",
     "appliesTo",

@@ -1,5 +1,6 @@
 import Seller from "../models/Seller.js";
-
+import Product from "../models/Product.js";
+import Order from "../models/Order.js";
 // CREATE OR UPDATE SELLER STORE PROFILE
 export const createSellerProfile = async(req, res) => {
     try {
@@ -14,6 +15,9 @@ export const createSellerProfile = async(req, res) => {
             address,
             businessType,
             gstNumber,
+            openingHours,
+            deliveryRadius,
+            isStoreOpen,
         } = req.body;
 
         if (!storeName || !contactPhone) {
@@ -36,16 +40,18 @@ export const createSellerProfile = async(req, res) => {
                 address,
                 businessType,
                 gstNumber,
+                openingHours,
+                deliveryRadius,
             },
             $setOnInsert: {
                 user: req.user._id,
                 status: "pending",
             },
         }, {
-            new: true,
+            returnDocument: "after",
             upsert: true,
             runValidators: true,
-            setDefaultsOnInsert: true,
+            setDefaultsOnInsert: true
         });
 
         return res.status(200).json({
@@ -93,13 +99,19 @@ export const getMySellerProfile = async(req, res) => {
 };
 
 
-// ADMIN: GET ALL SELLERS
+
+// ADMIN: GET ALL SELLERS WITH REAL PRODUCT AND ORDER COUNTS
 export const getAllSellers = async(req, res) => {
     try {
-        const { status, page = 1, limit = 10, search = "" } = req.query;
+        const {
+            status,
+            page = 1,
+            limit = 50,
+            search = "",
+        } = req.query;
 
         const pageNumber = Math.max(1, Number(page) || 1);
-        const pageSize = Math.min(50, Math.max(1, Number(limit) || 10));
+        const pageSize = Math.min(50, Math.max(1, Number(limit) || 50));
 
         const filter = {};
 
@@ -115,6 +127,7 @@ export const getAllSellers = async(req, res) => {
             filter.$or = [
                 { storeName: { $regex: searchText, $options: "i" } },
                 { contactPhone: { $regex: searchText, $options: "i" } },
+                { supportEmail: { $regex: searchText, $options: "i" } },
             ];
         }
 
@@ -128,15 +141,81 @@ export const getAllSellers = async(req, res) => {
             Seller.countDocuments(filter),
         ]);
 
+        const sellerIds = sellers.map((seller) => seller._id);
+
+        const [productCounts, orderCounts] = await Promise.all([
+            Product.aggregate([{
+                    $match: {
+                        seller: { $in: sellerIds },
+                    },
+                },
+                {
+                    $group: {
+                        _id: "$seller",
+                        count: { $sum: 1 },
+                    },
+                },
+            ]),
+
+            Order.aggregate([
+                { $unwind: "$items" },
+                {
+                    $match: {
+                        "items.seller": { $in: sellerIds },
+                    },
+                },
+                {
+                    $group: {
+                        _id: {
+                            seller: "$items.seller",
+                            order: "$_id",
+                        },
+                    },
+                },
+                {
+                    $group: {
+                        _id: "$_id.seller",
+                        count: { $sum: 1 },
+                    },
+                },
+            ]),
+        ]);
+
+        const productCountMap = new Map(
+            productCounts.map((item) => [
+                String(item._id),
+                item.count,
+            ])
+        );
+
+        const orderCountMap = new Map(
+            orderCounts.map((item) => [
+                String(item._id),
+                item.count,
+            ])
+        );
+
+        const sellersWithCounts = sellers.map((seller) => {
+            const sellerData = seller.toObject();
+            const sellerId = String(seller._id);
+
+            return {
+                ...sellerData,
+                productCount: productCountMap.get(sellerId) || 0,
+                orderCount: orderCountMap.get(sellerId) || 0,
+            };
+        });
+
         return res.status(200).json({
             success: true,
             total,
             page: pageNumber,
             pages: Math.ceil(total / pageSize),
-            sellers,
+            sellers: sellersWithCounts,
         });
+
     } catch (error) {
-        console.error("Get sellers error:", error.message);
+        console.error("Get sellers error:", error);
 
         return res.status(500).json({
             success: false,
@@ -144,6 +223,7 @@ export const getAllSellers = async(req, res) => {
         });
     }
 };
+
 
 
 // ADMIN: APPROVE, REJECT OR SUSPEND SELLER

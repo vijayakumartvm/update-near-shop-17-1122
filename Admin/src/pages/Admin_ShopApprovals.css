@@ -854,3 +854,52 @@
         transition: none !important;
     }
 }
+
+
+/* Live backend loading and error states */
+
+.nsa-error {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 17px;
+    padding: 12px 14px;
+    border: 1px solid #f2caca;
+    border-radius: 9px;
+    background: #fff1f1;
+    color: #b42318;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.nsa-error>span {
+    flex: 1;
+}
+
+.nsa-error button {
+    padding: 5px 9px;
+    border: 1px solid #e8b8b8;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #a32626;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.nsa-reset-button:disabled,
+.nsa-actions button:disabled,
+.nsa-modal-actions button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.nsa-spin {
+    animation: nsa-spin 0.9s linear infinite;
+}
+
+@keyframes nsa-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

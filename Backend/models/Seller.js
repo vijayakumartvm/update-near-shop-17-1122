@@ -62,6 +62,19 @@ const sellerSchema = new mongoose.Schema({
         country: { type: String, default: "India" },
     },
 
+    // Store operating information
+    openingHours: {
+        type: String,
+        default: "",
+    },
+
+    deliveryRadius: {
+        type: Number,
+        default: 5,
+        min: 1,
+        max: 50,
+    },
+
     // Business information
     businessType: {
         type: String,

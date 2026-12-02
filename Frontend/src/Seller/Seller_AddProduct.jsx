@@ -1,55 +1,16 @@
-
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import "./Seller_AddProduct.css";
 
-const STORAGE_KEY = "nearshopSellerProducts";
-
-const categories = [
-  "Fruits & Vegetables",
-  "Dairy & Eggs",
-  "Bakery & Snacks",
-  "Grocery & Staples",
-  "Beverages",
-  "Household Essentials",
-  "Personal Care",
-  "Grains & Pulses",
-  "Frozen Foods",
-  "Organic Products",
-  "Baby Care",
-  "Others",
-];
-
 const initialForm = {
   name: "",
-  category: "Fruits & Vegetables",
+  category: "",
   price: "",
   stock: "",
   unit: "kg",
   description: "",
   status: "Active",
 };
-
-function readProducts() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (!saved) return [];
-
-    const parsed = JSON.parse(saved);
-
-    if (!Array.isArray(parsed)) {
-      throw new Error("Saved product data is not a valid list.");
-    }
-
-    return parsed;
-  } catch (error) {
-    console.error("Unable to read products:", error);
-    throw new Error(
-      "Could not read existing products. Please check browser storage."
-    );
-  }
-}
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -142,6 +103,48 @@ export default function Seller_AddProduct() {
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const response = await fetch(
+          "http://localhost:5000/api/categories"
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.message || "Unable to load categories."
+          );
+        }
+
+        const activeCategories = (data.categories || []).filter(
+          (category) => category.isActive
+        );
+
+        setCategories(activeCategories);
+
+        if (activeCategories.length > 0) {
+          setForm((current) => ({
+            ...current,
+            category: current.category || activeCategories[0]._id,
+          }));
+        }
+      } catch (error) {
+        console.error("Category loading error:", error);
+        setNotice(
+          error.message || "Unable to load categories."
+        );
+      } finally {
+        setCategoriesLoading(false);
+      }
+    };
+
+    fetchCategories();
+  }, []);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -165,6 +168,7 @@ export default function Seller_AddProduct() {
     if (!file) return;
 
     setNotice("");
+
     setErrors((current) => ({
       ...current,
       image: "",
@@ -175,9 +179,11 @@ export default function Seller_AddProduct() {
       setImagePreview(compressed);
     } catch (error) {
       setImagePreview("");
+
       setErrors((current) => ({
         ...current,
-        image: error.message || "Unable to upload this image.",
+        image:
+          error.message || "Unable to upload this image.",
       }));
     }
   }
@@ -210,7 +216,8 @@ export default function Seller_AddProduct() {
       !Number.isInteger(stock) ||
       stock < 0
     ) {
-      nextErrors.stock = "Enter a whole number of 0 or more.";
+      nextErrors.stock =
+        "Enter a whole number of 0 or more.";
     }
 
     if (!form.unit) {
@@ -226,7 +233,7 @@ export default function Seller_AddProduct() {
     return Object.keys(nextErrors).length === 0;
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setNotice("");
 
@@ -235,63 +242,68 @@ export default function Seller_AddProduct() {
       return;
     }
 
+    const token = localStorage.getItem("nearshop-token");
+
+    if (!token) {
+      setNotice(
+        "Your seller session has expired. Please log in again."
+      );
+      return;
+    }
+
+    if (
+      !categories.some(
+        (category) => category._id === form.category
+      )
+    ) {
+      setNotice("Please select a valid product category.");
+      return;
+    }
+
     setSaving(true);
 
     try {
-      const existingProducts = readProducts();
-
-      const productId =
-        "NSP" + Date.now().toString();
-
-      const newProduct = {
-        id: productId,
-        name: form.name.trim(),
-        category: form.category,
-        price: Number(form.price),
-        stock: Number(form.stock),
-        unit: form.unit,
-        description: form.description.trim(),
-        image: imagePreview,
-        sold: 0,
-        status: form.status,
-        createdAt: new Date().toISOString(),
-      };
-
-      const updatedProducts = [
-        ...existingProducts,
-        newProduct,
-      ];
-
-      // Save the entire product list under the shared key.
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedProducts)
+      const response = await fetch(
+        "http://localhost:5000/api/products",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: form.name.trim(),
+            category: form.category,
+            price: Number(form.price),
+            stock: Number(form.stock),
+            unit: form.unit,
+            description: form.description.trim(),
+            images: imagePreview ? [imagePreview] : [],
+          }),
+        }
       );
 
-      // Verify that the product was written successfully.
-      const savedProducts = readProducts();
+      const data = await response.json();
 
-      const productExists = savedProducts.some(
-        (product) => product.id === productId
-      );
-
-      if (!productExists) {
-        throw new Error("Product verification failed.");
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to save the product."
+        );
       }
 
-      // Navigate only after successfully saving the product.
       navigate("/seller/products", {
         replace: true,
         state: {
-          notice: "Product added successfully!",
+          notice:
+            data.message ||
+            "Product submitted successfully and is waiting for admin approval.",
         },
       });
     } catch (error) {
       console.error("Product save failed:", error);
 
       setNotice(
-        error.message ||
-          "Unable to save the product. Try a smaller image or check browser storage."
+        error.message || "Unable to save the product."
       );
 
       setSaving(false);
@@ -374,8 +386,7 @@ export default function Seller_AddProduct() {
           © 2026 NearShop
         </small>
       </aside>
-
-      <main className="ns-add-main">
+            <main className="ns-add-main">
         <header className="ns-add-topbar">
           <div className="ns-add-topbar-copy">
             <span className="ns-add-topbar-icon">
@@ -476,16 +487,35 @@ export default function Seller_AddProduct() {
                         name="category"
                         value={form.category}
                         onChange={handleChange}
+                        disabled={
+                          categoriesLoading ||
+                          categories.length === 0
+                        }
+                        aria-invalid={Boolean(errors.category)}
                       >
+                        <option value="">
+                          {categoriesLoading
+                            ? "Loading categories..."
+                            : categories.length === 0
+                              ? "No categories available"
+                              : "Select a category"}
+                        </option>
+
                         {categories.map((category) => (
                           <option
-                            key={category}
-                            value={category}
+                            key={category._id}
+                            value={category._id}
                           >
-                            {category}
+                            {category.name}
                           </option>
                         ))}
                       </select>
+
+                      {errors.category && (
+                        <small className="ns-add-error">
+                          {errors.category}
+                        </small>
+                      )}
                     </div>
 
                     <div className="ns-add-field">
@@ -500,10 +530,14 @@ export default function Seller_AddProduct() {
                         onChange={handleChange}
                       >
                         <option value="piece">Piece</option>
-                        <option value="kg">Kilogram (kg)</option>
+                        <option value="kg">
+                          Kilogram (kg)
+                        </option>
                         <option value="g">Gram (g)</option>
                         <option value="litre">Litre</option>
-                        <option value="ml">Millilitre (ml)</option>
+                        <option value="ml">
+                          Millilitre (ml)
+                        </option>
                         <option value="pack">Pack</option>
                         <option value="dozen">Dozen</option>
                       </select>
@@ -606,8 +640,7 @@ export default function Seller_AddProduct() {
                     currently unavailable.
                   </div>
                 </section>
-
-                <section className="ns-add-card">
+                                <section className="ns-add-card">
                   <div className="ns-add-section-heading">
                     <span className="ns-add-section-icon">
                       ✓
@@ -732,7 +765,9 @@ export default function Seller_AddProduct() {
                 </section>
 
                 <section className="ns-add-publish-card">
-                  <span className="ns-add-publish-icon">🌿</span>
+                  <span className="ns-add-publish-icon">
+                    🌿
+                  </span>
 
                   <h3>Ready for NearShop?</h3>
 
@@ -743,7 +778,7 @@ export default function Seller_AddProduct() {
 
                   <div className="ns-add-publish-note">
                     <span>✓</span>
-                    Product details are saved in this browser.
+                    Product is submitted to NearShop for admin approval.
                   </div>
                 </section>
               </div>
@@ -760,7 +795,7 @@ export default function Seller_AddProduct() {
               <button
                 type="submit"
                 className="ns-add-submit-button"
-                disabled={saving}
+                disabled={saving || categoriesLoading}
               >
                 {saving ? "Saving..." : "✓ Save Product"}
               </button>
@@ -771,6 +806,7 @@ export default function Seller_AddProduct() {
             <span>
               © 2026 NearShop. All rights reserved.
             </span>
+
             <span>
               Local Stores ♥ Stronger Communities
             </span>

@@ -145,14 +145,26 @@ function Admin_Products() {
     }
   };
 
+
   const getProductImage = (product) => {
     const image = product.images?.[0];
 
-    if (!image) return "";
+    if (!image || typeof image !== "string") {
+      return "";
+    }
 
-    return image.startsWith("http")
-      ? image
-      : `${BACKEND_URL}${image.startsWith("/") ? "" : "/"}${image}`;
+    // Base64 image
+    if (image.startsWith("data:image/")) {
+      return image;
+    }
+
+    // Full image URL
+    if (image.startsWith("http://") || image.startsWith("https://")) {
+      return image;
+    }
+
+    // Backend relative image path
+    return `${BACKEND_URL}${image.startsWith("/") ? "" : "/"}${image}`;
   };
 
   return (

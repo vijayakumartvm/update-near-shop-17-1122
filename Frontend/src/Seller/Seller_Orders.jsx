@@ -3,16 +3,25 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import "./Seller_Orders.css";
 
-const STORAGE_KEY = "nearshopSellerOrders";
+const API_URL = "http://localhost:5000/api/seller-orders";
 
 const statuses = [
   "Pending",
+  "Accepted",
   "Processing",
-  "Packed",
   "Shipped",
   "Delivered",
   "Cancelled",
 ];
+
+const statusMap = {
+  pending: "Pending",
+  accepted: "Accepted",
+  processing: "Processing",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
 
 const trackingSteps = [
   {
@@ -21,14 +30,14 @@ const trackingSteps = [
     description: "The customer placed the order.",
   },
   {
-    status: "Processing",
-    title: "Order Confirmed",
-    description: "The seller is preparing the items.",
+    status: "Accepted",
+    title: "Order Accepted",
+    description: "The seller accepted the order.",
   },
   {
-    status: "Packed",
-    title: "Order Packed",
-    description: "The products are packed and ready.",
+    status: "Processing",
+    title: "Order Processing",
+    description: "The seller is preparing the items.",
   },
   {
     status: "Shipped",
@@ -38,192 +47,16 @@ const trackingSteps = [
   {
     status: "Delivered",
     title: "Order Delivered",
-    description: "The order has been marked as delivered.",
+    description: "The order has been delivered.",
   },
 ];
 
-const sampleOrders = [
-  {
-    id: "NS12345",
-    trackingId: "NS-TRK-12345",
-    customer: "Priya Sharma",
-    phone: "98765 43210",
-    date: "2026-10-19T09:00:00",
-    items: [
-      { name: "Fresh Tomatoes", quantity: 2, price: 40 },
-      { name: "Bananas", quantity: 2, price: 50 },
-      { name: "Fresh Milk", quantity: 1, price: 60 },
-    ],
-    address: "12 Gandhi Road, Chennai, Tamil Nadu",
-    payment: "UPI",
-    status: "Processing",
-    trackingHistory: [
-      {
-        status: "Pending",
-        timestamp: "2026-10-19T09:00:00",
-      },
-      {
-        status: "Processing",
-        timestamp: "2026-10-19T09:30:00",
-      },
-    ],
-  },
-  {
-    id: "NS12346",
-    trackingId: "NS-TRK-12346",
-    customer: "Rohit Verma",
-    phone: "98765 12345",
-    date: "2026-10-19T09:15:00",
-    items: [
-      { name: "Brown Bread", quantity: 2, price: 45 },
-      { name: "Fresh Milk", quantity: 3, price: 60 },
-      { name: "Cooking Oil", quantity: 1, price: 140 },
-    ],
-    address: "25 Market Street, Chennai, Tamil Nadu",
-    payment: "Cash on Delivery",
-    status: "Pending",
-    trackingHistory: [
-      {
-        status: "Pending",
-        timestamp: "2026-10-19T09:15:00",
-      },
-    ],
-  },
-  {
-    id: "NS12347",
-    trackingId: "NS-TRK-12347",
-    customer: "Anita Patel",
-    phone: "98765 99887",
-    date: "2026-10-18T11:00:00",
-    items: [
-      { name: "Fresh Tomatoes", quantity: 3, price: 40 },
-      { name: "Bananas", quantity: 2, price: 50 },
-    ],
-    address: "8 Lake View Road, Chennai, Tamil Nadu",
-    payment: "UPI",
-    status: "Packed",
-    trackingHistory: [
-      {
-        status: "Pending",
-        timestamp: "2026-10-18T11:00:00",
-      },
-      {
-        status: "Processing",
-        timestamp: "2026-10-18T11:15:00",
-      },
-      {
-        status: "Packed",
-        timestamp: "2026-10-18T12:00:00",
-      },
-    ],
-  },
-  {
-    id: "NS12348",
-    trackingId: "NS-TRK-12348",
-    customer: "Suresh Kumar",
-    phone: "98765 66778",
-    date: "2026-10-18T10:00:00",
-    items: [
-      { name: "Cooking Oil", quantity: 2, price: 140 },
-      { name: "Brown Bread", quantity: 2, price: 45 },
-      { name: "Fresh Milk", quantity: 2, price: 60 },
-    ],
-    address: "45 Anna Nagar, Chennai, Tamil Nadu",
-    payment: "Card",
-    status: "Shipped",
-    trackingHistory: [
-      {
-        status: "Pending",
-        timestamp: "2026-10-18T10:00:00",
-      },
-      {
-        status: "Processing",
-        timestamp: "2026-10-18T10:20:00",
-      },
-      {
-        status: "Packed",
-        timestamp: "2026-10-18T11:00:00",
-      },
-      {
-        status: "Shipped",
-        timestamp: "2026-10-18T12:00:00",
-      },
-    ],
-  },
-  {
-    id: "NS12349",
-    trackingId: "NS-TRK-12349",
-    customer: "Neha Singh",
-    phone: "98765 11223",
-    date: "2026-10-17T14:00:00",
-    items: [
-      { name: "Fresh Milk", quantity: 4, price: 60 },
-      { name: "Bananas", quantity: 2, price: 50 },
-    ],
-    address: "18 Main Road, Chennai, Tamil Nadu",
-    payment: "Cash on Delivery",
-    status: "Delivered",
-    trackingHistory: [
-      {
-        status: "Pending",
-        timestamp: "2026-10-17T14:00:00",
-      },
-      {
-        status: "Processing",
-        timestamp: "2026-10-17T14:10:00",
-      },
-      {
-        status: "Packed",
-        timestamp: "2026-10-17T15:00:00",
-      },
-      {
-        status: "Shipped",
-        timestamp: "2026-10-17T16:00:00",
-      },
-      {
-        status: "Delivered",
-        timestamp: "2026-10-17T17:30:00",
-      },
-    ],
-  },
-];
-
-function readOrders() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (saved === null) {
-      return sampleOrders;
-    }
-
-    const parsed = JSON.parse(saved);
-
-    if (!Array.isArray(parsed)) {
-      throw new Error("Invalid saved order list.");
-    }
-
-    return parsed;
-  } catch (error) {
-    console.error("Could not read orders:", error);
-    return sampleOrders;
-  }
+function getToken() {
+  return localStorage.getItem("nearshop-token");
 }
 
 function getOrderId(order) {
-  return String(order.id || order.orderId || "");
-}
-
-function calculateTotal(order) {
-  if (typeof order.total === "number") {
-    return order.total;
-  }
-
-  return (order.items || []).reduce(
-    (total, item) =>
-      total +
-      Number(item.price || 0) * Number(item.quantity || 0),
-    0
-  );
+  return String(order.orderNumber || order._id || order.id || "");
 }
 
 function formatDate(date) {
@@ -231,9 +64,7 @@ function formatDate(date) {
 
   const parsed = new Date(date);
 
-  if (Number.isNaN(parsed.getTime())) {
-    return String(date);
-  }
+  if (Number.isNaN(parsed.getTime())) return "—";
 
   return parsed.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -242,14 +73,12 @@ function formatDate(date) {
   });
 }
 
-function formatDateTime(timestamp) {
-  if (!timestamp) return "";
+function formatDateTime(date) {
+  if (!date) return "";
 
-  const parsed = new Date(timestamp);
+  const parsed = new Date(date);
 
-  if (Number.isNaN(parsed.getTime())) {
-    return "";
-  }
+  if (Number.isNaN(parsed.getTime())) return "";
 
   return parsed.toLocaleString("en-IN", {
     day: "2-digit",
@@ -259,73 +88,192 @@ function formatDateTime(timestamp) {
   });
 }
 
-function getHistory(order) {
-  if (
-    Array.isArray(order.trackingHistory) &&
-    order.trackingHistory.length > 0
-  ) {
-    return order.trackingHistory;
+function getItemStatus(item) {
+  return statusMap[item.sellerStatus] || "Pending";
+}
+
+function getOrderStatus(order) {
+  const itemStatuses = (order.items || []).map((item) =>
+    getItemStatus(item)
+  );
+
+  if (!itemStatuses.length) return "Pending";
+
+  if (itemStatuses.every((status) => status === "Cancelled")) {
+    return "Cancelled";
   }
 
+  const activeStatuses = itemStatuses.filter(
+    (status) => status !== "Cancelled"
+  );
+
+  if (activeStatuses.every((status) => status === "Delivered")) {
+    return "Delivered";
+  }
+
+  if (activeStatuses.includes("Pending")) return "Pending";
+  if (activeStatuses.includes("Accepted")) return "Accepted";
+  if (activeStatuses.includes("Processing")) return "Processing";
+  if (activeStatuses.includes("Shipped")) return "Shipped";
+
+  return "Processing";
+}
+
+function calculateTotal(order) {
+  return (order.items || []).reduce(
+    (sum, item) =>
+      sum +
+      Number(
+        item.itemTotal ??
+        Number(item.price || 0) * Number(item.quantity || 0)
+      ),
+    0
+  );
+}
+
+function getCustomerName(order) {
+  return order.user?.name || order.shippingAddress?.fullName || "Customer";
+}
+
+function getCustomerPhone(order) {
+  return order.shippingAddress?.phone || order.user?.phone || "Phone not provided";
+}
+
+function getCustomerAddress(order) {
+  const address = order.shippingAddress || {};
+
   return [
-    {
-      status: order.status || "Pending",
-      timestamp: order.date || new Date().toISOString(),
-    },
-  ];
+    address.addressLine,
+    address.city,
+    address.state,
+    address.pincode,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function getPaymentMethod(order) {
+  const payment = order.paymentMethod || "";
+
+  const labels = {
+    cod: "Cash on Delivery",
+    upi: "UPI",
+    card: "Card",
+    netbanking: "Net Banking",
+    wallet: "Wallet",
+  };
+
+  return labels[payment] || payment || "—";
+}
+
+function getStatusClass(status) {
+  return String(status || "Pending")
+    .toLowerCase()
+    .replace(/\s+/g, "-");
 }
 
 export default function Seller_Orders() {
-  const [orders, setOrders] = useState(readOrders);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [dateFilter, setDateFilter] = useState("All");
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showAccount, setShowAccount] = useState(false);
   const [notice, setNotice] = useState("");
+  const [updatingItem, setUpdatingItem] = useState("");
+
+  // Fetch real seller orders from MongoDB
+  const fetchSellerOrders = async () => {
+    try {
+      setLoading(true);
+
+      const token = getToken();
+
+      if (!token) {
+        throw new Error("Seller login token not found. Please login again.");
+      }
+
+      const response = await fetch(API_URL, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to load seller orders");
+      }
+
+      const receivedOrders = (data.orders || []).map((order) => ({
+        ...order,
+        items: (order.items || []).map((item) => ({
+          ...item,
+          name: item.productName || "Product",
+          price: Number(item.price || 0),
+          quantity: Number(item.quantity || 0),
+        })),
+      }));
+
+      setOrders(receivedOrders);
+
+      // Keep an open details window in sync after refreshing
+      setSelectedOrder((current) => {
+        if (!current) return null;
+
+        return (
+          receivedOrders.find(
+            (order) => String(order._id) === String(current._id)
+          ) || null
+        );
+      });
+
+      setNotice("");
+    } catch (error) {
+      console.error("Seller orders error:", error);
+      setNotice(error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-    } catch (error) {
-      console.error("Could not save orders:", error);
-      setNotice("Could not save order changes in browser storage.");
-    }
-  }, [orders]);
+    fetchSellerOrders();
+  }, []);
 
+  // Search and filters
   const filteredOrders = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return orders.filter((order) => {
       const id = getOrderId(order).toLowerCase();
-      const tracking = String(order.trackingId || "").toLowerCase();
-      const customer = String(order.customer || "").toLowerCase();
+      const customer = getCustomerName(order).toLowerCase();
+      const status = getOrderStatus(order);
 
       const matchesSearch =
         !query ||
         id.includes(query) ||
-        tracking.includes(query) ||
-        customer.includes(query);
+        customer.includes(query) ||
+        (order.user?.email || "").toLowerCase().includes(query);
 
       const matchesStatus =
-        statusFilter === "All" ||
-        order.status === statusFilter;
+        statusFilter === "All" || status === statusFilter;
 
+      const orderDate = new Date(order.createdAt);
       let matchesDate = true;
 
       if (dateFilter === "Today") {
-        const orderDate = new Date(order.date);
-
         matchesDate =
           !Number.isNaN(orderDate.getTime()) &&
           orderDate.toDateString() === new Date().toDateString();
       }
 
       if (dateFilter === "Last 7 Days") {
-        const orderDate = new Date(order.date);
         const today = new Date();
         const sevenDaysAgo = new Date();
-
         sevenDaysAgo.setDate(today.getDate() - 7);
 
         matchesDate =
@@ -338,59 +286,67 @@ export default function Seller_Orders() {
     });
   }, [orders, search, statusFilter, dateFilter]);
 
+  // Dashboard statistics use only this seller's items
   const totalRevenue = orders
-    .filter((order) => order.status === "Delivered")
+    .filter((order) => getOrderStatus(order) === "Delivered")
     .reduce((sum, order) => sum + calculateTotal(order), 0);
 
   const pendingCount = orders.filter(
-    (order) => order.status === "Pending"
+    (order) => getOrderStatus(order) === "Pending"
   ).length;
 
   const processingCount = orders.filter((order) =>
-    ["Processing", "Packed", "Shipped"].includes(order.status)
+    ["Accepted", "Processing", "Shipped"].includes(getOrderStatus(order))
   ).length;
 
   const deliveredCount = orders.filter(
-    (order) => order.status === "Delivered"
+    (order) => getOrderStatus(order) === "Delivered"
   ).length;
 
-  function updateOrderStatus(orderId, newStatus) {
-    const timestamp = new Date().toISOString();
+  // Update one seller product's status in MongoDB
+  const updateItemStatus = async (orderId, itemId, newStatus) => {
+    try {
+      const token = getToken();
 
-    const updateOne = (order) => {
-      if (getOrderId(order) !== String(orderId)) {
-        return order;
+      if (!token) {
+        throw new Error("Login token not found. Please login again.");
       }
 
-      const history = getHistory(order);
-      const lastEntry = history[history.length - 1];
+      const updateKey = `${orderId}-${itemId}`;
+      setUpdatingItem(updateKey);
+      setNotice("");
 
-      // Avoid recording the same status repeatedly.
-      const nextHistory =
-        lastEntry?.status === newStatus
-          ? history
-          : [
-              ...history,
-              {
-                status: newStatus,
-                timestamp,
-              },
-            ];
+      const response = await fetch(
+        `${API_URL}/${orderId}/items/${itemId}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            status: newStatus.toLowerCase(),
+          }),
+        }
+      );
 
-      return {
-        ...order,
-        status: newStatus,
-        trackingHistory: nextHistory,
-      };
-    };
+      const data = await response.json();
 
-    setOrders((current) => current.map(updateOne));
-    setSelectedOrder((current) =>
-      current ? updateOne(current) : current
-    );
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to update order status");
+      }
 
-    setNotice(`Order ${orderId} status updated to ${newStatus}.`);
-  }
+      // Reload from MongoDB so the page shows saved values
+      await fetchSellerOrders();
+
+      setNotice("Order item status updated successfully.");
+    } catch (error) {
+      console.error("Status update error:", error);
+      setNotice(error.message);
+    } finally {
+      setUpdatingItem("");
+    }
+  };
 
   function resetFilters() {
     setSearch("");
@@ -399,37 +355,38 @@ export default function Seller_Orders() {
   }
 
   function refreshOrders() {
-    setOrders(readOrders());
-    setNotice("Orders refreshed from browser storage.");
+    fetchSellerOrders();
   }
 
   function handleExport() {
     const headers = [
       "Order ID",
-      "Tracking ID",
       "Customer",
       "Date",
-      "Total",
+      "Product",
+      "Quantity",
+      "Item Total",
       "Payment",
-      "Status",
+      "Item Status",
     ];
 
-    const rows = filteredOrders.map((order) => [
-      getOrderId(order),
-      order.trackingId || "",
-      order.customer || "",
-      formatDate(order.date),
-      calculateTotal(order),
-      order.payment || "",
-      order.status || "",
-    ]);
+    const rows = filteredOrders.flatMap((order) =>
+      (order.items || []).map((item) => [
+        getOrderId(order),
+        getCustomerName(order),
+        formatDate(order.createdAt),
+        item.name,
+        item.quantity,
+        Number(item.itemTotal || item.price * item.quantity),
+        getPaymentMethod(order),
+        getItemStatus(item),
+      ])
+    );
 
     const csv = [headers, ...rows]
       .map((row) =>
         row
-          .map((value) =>
-            `"${String(value).replace(/"/g, '""')}"`
-          )
+          .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
           .join(",")
       )
       .join("\n");
@@ -442,18 +399,20 @@ export default function Seller_Orders() {
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = "nearshop-orders.csv";
+    link.download = "nearshop-seller-orders.csv";
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
 
     URL.revokeObjectURL(url);
   }
+
 
   return (
     <div className="nso-page">
       <aside className="nso-sidebar">
         <Link to="/seller/dashboard" className="nso-brand">
           <span className="nso-brand-icon">🌿</span>
-
           <span>
             <strong>NearShop</strong>
             <small>Seller Panel</small>
@@ -500,9 +459,8 @@ export default function Seller_Orders() {
         <header className="nso-topbar">
           <div className="nso-store-profile">
             <span className="nso-store-avatar">♙</span>
-
             <span>
-              <strong>Fresh Basket Store</strong>
+              <strong>Seller Store</strong>
               <small>Seller account</small>
             </span>
           </div>
@@ -516,19 +474,17 @@ export default function Seller_Orders() {
               aria-label="Open seller account menu"
             >
               <span className="nso-store-avatar">♙</span>
-
               <span className="nso-account-button-text">
-                <strong>Fresh Basket Store</strong>
+                <strong>Seller Account</strong>
                 <small>Seller Profile</small>
               </span>
-
               <span className="nso-account-chevron">⌄</span>
             </button>
 
             {showAccount && (
               <div className="nso-account-dropdown">
                 <div className="nso-account-dropdown-heading">
-                  <strong>Fresh Basket Store</strong>
+                  <strong>Seller Account</strong>
                   <small>Seller account</small>
                 </div>
 
@@ -573,6 +529,7 @@ export default function Seller_Orders() {
                 type="button"
                 className="nso-secondary-button"
                 onClick={refreshOrders}
+                disabled={loading}
               >
                 ↻ Refresh
               </button>
@@ -590,7 +547,6 @@ export default function Seller_Orders() {
           {notice && (
             <div className="nso-notice" role="status">
               <span>{notice}</span>
-
               <button
                 type="button"
                 aria-label="Dismiss notification"
@@ -607,7 +563,7 @@ export default function Seller_Orders() {
               <div>
                 <small>Total Orders</small>
                 <strong>{orders.length}</strong>
-                <span>All order records</span>
+                <span>Orders containing your products</span>
               </div>
             </article>
 
@@ -625,7 +581,7 @@ export default function Seller_Orders() {
               <div>
                 <small>In Progress</small>
                 <strong>{processingCount}</strong>
-                <span>Being prepared or shipped</span>
+                <span>Accepted, processing or shipped</span>
               </div>
             </article>
 
@@ -654,10 +610,9 @@ export default function Seller_Orders() {
             <div className="nso-filters">
               <div className="nso-search">
                 <span>⌕</span>
-
                 <input
                   type="search"
-                  placeholder="Search order ID, tracking ID, or customer..."
+                  placeholder="Search order ID or customer..."
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   aria-label="Search orders"
@@ -670,7 +625,6 @@ export default function Seller_Orders() {
                 aria-label="Filter by order status"
               >
                 <option value="All">All Statuses</option>
-
                 {statuses.map((status) => (
                   <option key={status} value={status}>
                     {status}
@@ -713,69 +667,80 @@ export default function Seller_Orders() {
                 </thead>
 
                 <tbody>
-                  {filteredOrders.map((order) => (
-                    <tr key={getOrderId(order)}>
-                      <td className="nso-order-id">
-                        #{getOrderId(order).replace(/^#/, "")}
-                      </td>
-
-                      <td>
-                        <div className="nso-customer">
-                          <span className="nso-customer-avatar">♙</span>
-                          <span>{order.customer || "Customer"}</span>
-                        </div>
-                      </td>
-
-                      <td>{formatDate(order.date)}</td>
-
-                      <td>{(order.items || []).length} types</td>
-
-                      <td className="nso-total">
-                        ₹{calculateTotal(order).toLocaleString("en-IN")}
-                      </td>
-
-                      <td>{order.payment || "—"}</td>
-
-                      <td>
-                        <span
-                          className={`nso-status nso-status-${String(
-                            order.status || "Pending"
-                          ).toLowerCase()}`}
-                        >
-                          {order.status || "Pending"}
-                        </span>
-                      </td>
-
-                      <td>
-                        <button
-                          type="button"
-                          className="nso-view-button"
-                          onClick={() => {
-                            setSelectedOrder(order);
-                            setShowAccount(false);
-                          }}
-                        >
-                          View & Track
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-
-                  {filteredOrders.length === 0 && (
+                  {loading ? (
                     <tr>
                       <td colSpan="8" className="nso-empty">
-                        <span>📦</span>
-                        <strong>No orders found</strong>
-                        <p>Try another search or reset the filters.</p>
-
-                        <button
-                          type="button"
-                          onClick={resetFilters}
-                        >
-                          Clear Filters
-                        </button>
+                        Loading orders from MongoDB...
                       </td>
                     </tr>
+                  ) : (
+                    <>
+                      {filteredOrders.map((order) => {
+                        const status = getOrderStatus(order);
+
+                        return (
+                          <tr key={order._id}>
+                            <td className="nso-order-id">
+                              #{getOrderId(order)}
+                            </td>
+
+                            <td>
+                              <div className="nso-customer">
+                                <span className="nso-customer-avatar">♙</span>
+                                <span>{getCustomerName(order)}</span>
+                              </div>
+                            </td>
+
+                            <td>{formatDate(order.createdAt)}</td>
+
+                            <td>{(order.items || []).length} types</td>
+
+                            <td className="nso-total">
+                              ₹{calculateTotal(order).toLocaleString("en-IN")}
+                            </td>
+
+                            <td>{getPaymentMethod(order)}</td>
+
+                            <td>
+                              <span
+                                className={`nso-status nso-status-${getStatusClass(status)}`}
+                              >
+                                {status}
+                              </span>
+                            </td>
+
+                            <td>
+                              <button
+                                type="button"
+                                className="nso-view-button"
+                                onClick={() => {
+                                  setSelectedOrder(order);
+                                  setShowAccount(false);
+                                }}
+                              >
+                                View & Track
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {filteredOrders.length === 0 && (
+                        <tr>
+                          <td colSpan="8" className="nso-empty">
+                            <span>📦</span>
+                            <strong>No orders found</strong>
+                            <p>
+                              No matching orders were returned from your
+                              seller account.
+                            </p>
+                            <button type="button" onClick={resetFilters}>
+                              Clear Filters
+                            </button>
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )}
                 </tbody>
               </table>
@@ -783,7 +748,7 @@ export default function Seller_Orders() {
 
             <div className="nso-table-footer">
               <span>{filteredOrders.length} orders displayed</span>
-              <span>Tracking history is saved with each order.</span>
+              <span>Order information is loaded from MongoDB.</span>
             </div>
           </section>
 
@@ -812,9 +777,8 @@ export default function Seller_Orders() {
             <div className="nso-modal-heading">
               <div>
                 <small>ORDER DETAILS & TRACKING</small>
-
                 <h2 id="nso-modal-title">
-                  #{getOrderId(selectedOrder).replace(/^#/, "")}
+                  #{getOrderId(selectedOrder)}
                 </h2>
               </div>
 
@@ -828,54 +792,86 @@ export default function Seller_Orders() {
             </div>
 
             <div className="nso-modal-customer">
-              <strong>{selectedOrder.customer || "Customer"}</strong>
-              <span>{selectedOrder.phone || "Phone not provided"}</span>
+              <strong>{getCustomerName(selectedOrder)}</strong>
+              <span>{getCustomerPhone(selectedOrder)}</span>
               <span>
-                {selectedOrder.address || "Address not provided"}
+                {getCustomerAddress(selectedOrder) || "Address not provided"}
               </span>
             </div>
 
             <div className="nso-modal-meta">
               <span>
-                Order date: {formatDate(selectedOrder.date)}
+                Order date: {formatDate(selectedOrder.createdAt)}
               </span>
               <span>
-                Payment: {selectedOrder.payment || "—"}
+                Payment: {getPaymentMethod(selectedOrder)}
               </span>
               <span>
-                Tracking ID:{" "}
-                <strong>
-                  {selectedOrder.trackingId ||
-                    `NS-TRK-${getOrderId(selectedOrder)}`}
-                </strong>
+                Payment status: {selectedOrder.paymentStatus || "pending"}
               </span>
             </div>
 
             <div className="nso-modal-section">
-              <h3>Order Items</h3>
+              <h3>Your Products in This Order</h3>
 
-              {(selectedOrder.items || []).map((item, index) => (
-                <div
-                  className="nso-modal-item"
-                  key={`${item.name}-${index}`}
-                >
-                  <span>
-                    {item.name} × {item.quantity}
-                  </span>
+              {(selectedOrder.items || []).map((item) => {
+                const itemStatus = getItemStatus(item);
+                const updateKey = `${selectedOrder._id}-${item._id}`;
 
-                  <strong>
-                    ₹
-                    {(
-                      Number(item.price || 0) *
-                      Number(item.quantity || 0)
-                    ).toLocaleString("en-IN")}
-                  </strong>
-                </div>
-              ))}
+                return (
+                  <div className="nso-modal-item" key={item._id}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <p>
+                        Quantity: {item.quantity} × ₹{item.price}
+                      </p>
+                      <small>
+                        Item total: ₹
+                        {Number(
+                          item.itemTotal || item.price * item.quantity
+                        ).toLocaleString("en-IN")}
+                      </small>
+                    </div>
+
+                    <div className="nso-item-status-control">
+                      <span
+                        className={`nso-status nso-status-${getStatusClass(itemStatus)}`}
+                      >
+                        {itemStatus}
+                      </span>
+
+                      <select
+                        value={itemStatus}
+                        disabled={updatingItem === updateKey}
+                        onChange={(event) =>
+                          updateItemStatus(
+                            selectedOrder._id,
+                            item._id,
+                            event.target.value
+                          )
+                        }
+                        aria-label={`Update status for ${item.name}`}
+                      >
+                        {statuses
+                          .filter((status) => status !== "Pending")
+                          .map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                      </select>
+
+                      {updatingItem === updateKey && (
+                        <small>Saving...</small>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="nso-modal-total">
-              <span>Order Total</span>
+              <span>Your Products Total</span>
               <strong>
                 ₹{calculateTotal(selectedOrder).toLocaleString("en-IN")}
               </strong>
@@ -884,21 +880,22 @@ export default function Seller_Orders() {
             <div className="nso-tracking">
               <div className="nso-tracking-heading">
                 <h3>Delivery Tracking</h3>
-                <p>Latest order status: {selectedOrder.status}</p>
+                <p>
+                  Current status: {getOrderStatus(selectedOrder)}
+                </p>
               </div>
 
-              {selectedOrder.status === "Cancelled" ? (
+              {getOrderStatus(selectedOrder) === "Cancelled" ? (
                 <div className="nso-tracking-cancelled">
                   <strong>✕ Order Cancelled</strong>
-                  <p>
-                    This order is no longer progressing through delivery.
-                  </p>
+                  <p>This order is no longer progressing through delivery.</p>
                 </div>
               ) : (
                 <div className="nso-tracking-timeline">
                   {trackingSteps.map((step, index) => {
+                    const currentStatus = getOrderStatus(selectedOrder);
                     const currentIndex = trackingSteps.findIndex(
-                      (item) => item.status === selectedOrder.status
+                      (item) => item.status === currentStatus
                     );
 
                     const completed =
@@ -906,17 +903,10 @@ export default function Seller_Orders() {
 
                     const current = index === currentIndex;
 
-                    const historyEntry = getHistory(selectedOrder)
-                      .filter(
-                        (entry) => entry.status === step.status
-                      )
-                      .slice(-1)[0];
-
                     return (
                       <div
-                        className={`nso-tracking-step ${
-                          completed ? "completed" : ""
-                        } ${current ? "current" : ""}`}
+                        className={`nso-tracking-step ${completed ? "completed" : ""
+                          } ${current ? "current" : ""}`}
                         key={step.status}
                       >
                         <div className="nso-tracking-marker">
@@ -926,45 +916,12 @@ export default function Seller_Orders() {
                         <div className="nso-tracking-step-content">
                           <strong>{step.title}</strong>
                           <p>{step.description}</p>
-
-                          {historyEntry?.timestamp && (
-                            <small>
-                              {formatDateTime(historyEntry.timestamp)}
-                            </small>
-                          )}
                         </div>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </div>
-
-            <div className="nso-status-editor">
-              <label htmlFor="nso-change-status">
-                Update Order Status
-              </label>
-
-              <select
-                id="nso-change-status"
-                value={selectedOrder.status || "Pending"}
-                onChange={(event) =>
-                  updateOrderStatus(
-                    getOrderId(selectedOrder),
-                    event.target.value
-                  )
-                }
-              >
-                {statuses.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
-
-              <small>
-                Status updates add a timestamp to the tracking history.
-              </small>
             </div>
 
             <button

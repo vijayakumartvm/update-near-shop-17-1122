@@ -1,26 +1,22 @@
-import { useEffect, useState } from "react";
+
+import { useEffect, useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import Common_navbar from '../components/Navbar/Common_navbar'
+import Common_navbar from "../components/Navbar/Common_navbar";
 import Common_Footer from "../components/Footer/Common_Footer";
 import "./Checkout.css";
 
-const CART_KEY = "nearshop-cart";
+const API_URL = "http://localhost:5000/api";
+const BACKEND_URL = "http://localhost:5000";
+
 const FREE_DELIVERY_THRESHOLD = 500;
 const STANDARD_DELIVERY_FEE = 30;
 const EXPRESS_DELIVERY_FEE = 49;
 
-function readCart() {
-  try {
-    const cart = JSON.parse(
-      localStorage.getItem(CART_KEY) ||
-        localStorage.getItem("nearshop_cart") ||
-        "[]"
-    );
-
-    return Array.isArray(cart) ? cart : [];
-  } catch {
-    return [];
-  }
+function getCustomerToken() {
+  return (
+    localStorage.getItem("nearshopCustomerToken") ||
+    localStorage.getItem("nearshop-token")
+  );
 }
 
 function readAddress() {
@@ -40,18 +36,82 @@ function priceOf(item) {
 function mrpOf(item) {
   return Math.max(
     priceOf(item),
-    Number(item.oldPrice ?? item.old_price ?? item.price ?? 0)
+    Number(item.oldPrice ?? item.originalPrice ?? item.price ?? 0)
   );
 }
 
 function imageOf(item) {
-  return item.image || item.img || item.src || "";
+  return item.image || "";
+}
+
+// Convert MongoDB cart items into the format used by the checkout UI.
+function normalizeCartItem(cartItem) {
+  const product = cartItem.product || {};
+
+  let image =
+    product.images?.[0] ||
+    product.image ||
+    product.thumbnail ||
+    "";
+
+  if (
+    typeof image === "string" &&
+    image.startsWith("/") &&
+    !image.startsWith("//")
+  ) {
+    image = `${BACKEND_URL}${image}`;
+  }
+
+  return {
+    id: String(product._id || product.id || ""),
+    productId: String(product._id || product.id || ""),
+    cartItemId: String(cartItem._id || ""),
+    name: product.name || "Grocery Product",
+    price: Number(product.price || 0),
+    oldPrice: Number(
+      product.originalPrice ?? product.oldPrice ?? product.price ?? 0
+    ),
+    image,
+    unit: product.unit || "1 item",
+    weight: product.unit || "1 item",
+    seller: product.seller?.storeName || "",
+    quantity: Number(cartItem.quantity || 1),
+    selected: cartItem.selected !== false,
+    stock: Number(product.stock ?? 999),
+  };
+}
+
+async function apiRequest(path, options = {}) {
+  const token = getCustomerToken();
+
+  if (!token) {
+    throw new Error("Please login to continue.");
+  }
+
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...options.headers,
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || "Something went wrong.");
+  }
+
+  return data;
 }
 
 export default function Checkout() {
   const navigate = useNavigate();
 
-  const [cart, setCart] = useState(readCart);
+  const [cart, setCart] = useState([]);
+  const [loadingCart, setLoadingCart] = useState(true);
+  const [cartError, setCartError] = useState("");
 
   const [address, setAddress] = useState(() => ({
     fullName: "",
@@ -72,16 +132,48 @@ export default function Checkout() {
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponMessage, setCouponMessage] = useState("");
+
   const [error, setError] = useState("");
   const [placedOrder, setPlacedOrder] = useState(null);
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [busyItemId, setBusyItemId] = useState("");
 
-  // Keep the current cart saved when quantities or items change.
+  // Load the customer's actual cart from MongoDB.
+  const loadCart = useCallback(async () => {
+    try {
+      setCartError("");
+
+      const data = await apiRequest("/cart");
+
+      const backendItems =
+        data.cart?.items ||
+        data.items ||
+        [];
+
+      const normalizedItems = backendItems.map(normalizeCartItem);
+
+      // Checkout only includes items selected in the cart.
+      setCart(normalizedItems.filter((item) => item.selected));
+    } catch (loadError) {
+      console.error("Checkout cart loading error:", loadError);
+      setCart([]);
+      setCartError(loadError.message || "Unable to load your cart.");
+    } finally {
+      setLoadingCart(false);
+    }
+  }, []);
+
   useEffect(() => {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
-    window.dispatchEvent(new Event("nearshop-cart-updated"));
-  }, [cart]);
+    if (!getCustomerToken()) {
+      setLoadingCart(false);
+      setCartError("Please login before proceeding to checkout.");
+      return;
+    }
 
-  // Load address values previously saved from Checkout.
+    loadCart();
+  }, [loadCart]);
+
+  // Load saved address values.
   function updateAddress(event) {
     const { name, value, checked, type } = event.target;
 
@@ -93,47 +185,79 @@ export default function Checkout() {
     setError("");
   }
 
-  // Edit quantities directly from Checkout.
-  function changeQuantity(id, amount) {
-    setCart((previous) =>
-      previous.map((item) =>
-        String(item.id) === String(id)
-          ? {
-              ...item,
-              quantity: Math.max(
-                1,
-                Number(item.quantity || 1) + amount
-              ),
-            }
-          : item
-      )
+  // Update quantity in MongoDB.
+  async function changeQuantity(item, amount) {
+    const newQuantity = Math.max(
+      1,
+      Number(item.quantity || 1) + amount
     );
+
+    if (newQuantity === Number(item.quantity)) return;
+
+    if (!item.cartItemId) {
+      setError("Cart item ID is missing. Please reload your cart.");
+      return;
+    }
+
+    try {
+      setBusyItemId(item.cartItemId);
+      setError("");
+
+      await apiRequest(`/cart/items/${item.cartItemId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ quantity: newQuantity }),
+      });
+
+      await loadCart();
+      window.dispatchEvent(new Event("nearshop-cart-updated"));
+    } catch (updateError) {
+      console.error("Quantity update error:", updateError);
+      setError(updateError.message);
+    } finally {
+      setBusyItemId("");
+    }
   }
 
-  // Remove a product directly from the order summary.
-  function removeItem(id) {
-    setCart((previous) =>
-      previous.filter((item) => String(item.id) !== String(id))
-    );
+  // Remove an item from MongoDB.
+  async function removeItem(item) {
+    if (!item.cartItemId) {
+      setError("Cart item ID is missing. Please reload your cart.");
+      return;
+    }
+
+    try {
+      setBusyItemId(item.cartItemId);
+      setError("");
+
+      await apiRequest(`/cart/items/${item.cartItemId}`, {
+        method: "DELETE",
+      });
+
+      await loadCart();
+      window.dispatchEvent(new Event("nearshop-cart-updated"));
+    } catch (removeError) {
+      console.error("Remove cart item error:", removeError);
+      setError(removeError.message);
+    } finally {
+      setBusyItemId("");
+    }
   }
 
+  // Calculate totals using selected MongoDB cart items.
   const itemCount = cart.reduce(
-    (sum, item) =>
-      sum + Math.max(1, Number(item.quantity || 1)),
+    (sum, item) => sum + Number(item.quantity || 1),
     0
   );
 
   const subtotal = cart.reduce(
     (sum, item) =>
-      sum +
-      priceOf(item) * Math.max(1, Number(item.quantity || 1)),
+      sum + priceOf(item) * Number(item.quantity || 1),
     0
   );
 
   const totalMRP = cart.reduce(
     (sum, item) =>
-      sum +
-      mrpOf(item) * Math.max(1, Number(item.quantity || 1)),
+      sum + mrpOf(item) * Number(item.quantity || 1),
     0
   );
 
@@ -160,6 +284,8 @@ export default function Checkout() {
     FREE_DELIVERY_THRESHOLD - subtotal
   );
 
+  // Coupon UI. The coupon must also exist in the backend database
+  // for the backend to accept it when placing the order.
   function applyCoupon(event) {
     event.preventDefault();
 
@@ -191,12 +317,25 @@ export default function Checkout() {
     setError("");
   }
 
-  function handlePlaceOrder(event) {
+  // Save order through the backend API.
+  async function handlePlaceOrder(event) {
     event.preventDefault();
     setError("");
 
+    if (isPlacingOrder) return;
+
+    if (loadingCart) {
+      setError("Please wait while your cart is loading.");
+      return;
+    }
+
     if (!cart.length) {
       setError("Your cart is empty. Add products before checking out.");
+      return;
+    }
+
+    if (paymentMethod !== "cod") {
+      setError("Currently, only Cash on Delivery (COD) is available.");
       return;
     }
 
@@ -227,37 +366,44 @@ export default function Checkout() {
       return;
     }
 
-    const order = {
-      orderId: `NS${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      items: cart,
-      deliveryAddress: { ...address },
-      deliveryMethod,
-      paymentMethod,
-      coupon: appliedCoupon,
-      itemCount,
-      subtotal,
-      totalMRP,
-      discount,
-      couponDiscount,
-      deliveryFee,
-      grandTotal,
-      status: "Placed",
-    };
+    if (!getCustomerToken()) {
+      setError("Please login before placing your order.");
+      return;
+    }
+
+    setIsPlacingOrder(true);
 
     try {
-      const previousOrders = JSON.parse(
-        localStorage.getItem("nearshop-orders") || "[]"
-      );
+      const shippingAddress = {
+        fullName: address.fullName.trim(),
+        phone: address.phone.trim(),
+        addressLine: [
+          address.house,
+          address.locality,
+          address.landmark,
+        ]
+          .filter(Boolean)
+          .join(", "),
+        city: address.city.trim(),
+        state: address.state.trim(),
+        pincode: address.pincode.trim(),
+        country: "India",
+      };
 
-      const orders = Array.isArray(previousOrders)
-        ? previousOrders
-        : [];
+      const requestBody = {
+        shippingAddress,
+        paymentMethod: "cod",
+        couponCode: appliedCoupon?.code || "",
+      };
 
-      localStorage.setItem(
-        "nearshop-orders",
-        JSON.stringify([order, ...orders])
-      );
+      const data = await apiRequest("/orders", {
+        method: "POST",
+        body: JSON.stringify(requestBody),
+      });
+
+      if (!data.order) {
+        throw new Error("The server did not return the saved order.");
+      }
 
       if (address.saveAddress) {
         localStorage.setItem(
@@ -266,22 +412,29 @@ export default function Checkout() {
         );
       }
 
-      localStorage.removeItem(CART_KEY);
-      localStorage.removeItem("nearshop_cart");
+      const savedOrder = {
+        orderId: data.order.orderNumber || data.order._id,
+        grandTotal: Number(data.order.totalAmount || 0),
+      };
+
+      // Clear the displayed cart only after successful order creation.
+      setCart([]);
+      setPlacedOrder(savedOrder);
 
       window.dispatchEvent(new Event("nearshop-cart-updated"));
-      setCart([]);
-      setPlacedOrder(order);
-    } catch (saveError) {
-      console.error("Unable to save order:", saveError);
-      setError("Could not save your order. Please try again.");
+    } catch (orderError) {
+      console.error("MongoDB order error:", orderError);
+      setError(orderError.message || "Could not place your order.");
+    } finally {
+      setIsPlacingOrder(false);
     }
   }
 
+  // Order success screen.
   if (placedOrder) {
     return (
       <div className="ns-checkout-page">
-      <Common_navbar />
+        <Common_navbar />
 
         <main className="ns-checkout-main">
           <section className="ns-checkout-success">
@@ -294,11 +447,14 @@ export default function Checkout() {
               <strong>{placedOrder.orderId}</strong>
 
               <span>Grand Total</span>
-              <strong>₹{placedOrder.grandTotal.toFixed(2)}</strong>
+              <strong>
+                ₹{Number(placedOrder.grandTotal).toFixed(2)}
+              </strong>
             </div>
 
             <p className="ns-checkout-demo-note">
-              This is a frontend demo. No online payment was processed.
+              Your order has been saved successfully in MongoDB.
+              Payment method: Cash on Delivery.
             </p>
 
             <div className="ns-checkout-success-actions">
@@ -366,7 +522,26 @@ export default function Checkout() {
           </div>
         )}
 
-        {!cart.length ? (
+        {cartError && (
+          <div className="ns-checkout-error" role="alert">
+            {cartError}
+            {!getCustomerToken() && (
+              <button
+                type="button"
+                onClick={() => navigate("/customer-login")}
+              >
+                Login
+              </button>
+            )}
+          </div>
+        )}
+
+        {loadingCart ? (
+          <section className="ns-checkout-empty">
+            <h1>Loading your cart...</h1>
+            <p>Please wait while we load your products.</p>
+          </section>
+        ) : !cart.length ? (
           <section className="ns-checkout-empty">
             <h1>Your cart is empty</h1>
             <p>Add groceries before proceeding to checkout.</p>
@@ -721,37 +896,29 @@ export default function Checkout() {
                   return (
                     <article
                       className="ns-checkout-product"
-                      key={item.id}
+                      key={item.cartItemId || item.id}
                     >
                       <button
                         type="button"
                         className="ns-checkout-product-image"
                         onClick={() =>
                           navigate(
-                            `/product/${encodeURIComponent(
-                              String(item.id ?? item.name)
-                            )}`,
+                            `/product/${encodeURIComponent(item.id)}`,
                             { state: { product: item } }
                           )
                         }
                         aria-label={`View ${item.name} details`}
                       >
                         {image ? (
-                          <img
-                            src={image}
-                            alt={item.name || "Grocery product"}
-                          />
+                          <img src={image} alt={item.name} />
                         ) : (
                           <span>No image</span>
                         )}
                       </button>
 
                       <div className="ns-checkout-product-info">
-                        <strong>{item.name || "Grocery Product"}</strong>
-
-                        <span>
-                          {item.weight || item.unit || "1 item"}
-                        </span>
+                        <strong>{item.name}</strong>
+                        <span>{item.weight || item.unit}</span>
 
                         {oldPrice > price && (
                           <div className="ns-checkout-product-discount">
@@ -767,8 +934,11 @@ export default function Checkout() {
                         <div className="ns-checkout-mini-quantity">
                           <button
                             type="button"
-                            disabled={quantity <= 1}
-                            onClick={() => changeQuantity(item.id, -1)}
+                            disabled={
+                              quantity <= 1 ||
+                              busyItemId === item.cartItemId
+                            }
+                            onClick={() => changeQuantity(item, -1)}
                             aria-label={`Decrease ${item.name} quantity`}
                           >
                             −
@@ -778,7 +948,8 @@ export default function Checkout() {
 
                           <button
                             type="button"
-                            onClick={() => changeQuantity(item.id, 1)}
+                            disabled={busyItemId === item.cartItemId}
+                            onClick={() => changeQuantity(item, 1)}
                             aria-label={`Increase ${item.name} quantity`}
                           >
                             +
@@ -793,7 +964,8 @@ export default function Checkout() {
 
                         <button
                           type="button"
-                          onClick={() => removeItem(item.id)}
+                          disabled={busyItemId === item.cartItemId}
+                          onClick={() => removeItem(item)}
                           aria-label={`Remove ${item.name}`}
                           title="Remove product"
                         >
@@ -805,10 +977,8 @@ export default function Checkout() {
                 })}
               </div>
 
-              <form
-                className="ns-checkout-coupon"
-                onSubmit={applyCoupon}
-              >
+              {/* IMPORTANT: This is a DIV, not a nested FORM. */}
+              <div className="ns-checkout-coupon">
                 <label htmlFor="ns-checkout-coupon-code">
                   <span>％</span>
                   Have a coupon code?
@@ -825,7 +995,12 @@ export default function Checkout() {
                     placeholder="Enter coupon code"
                   />
 
-                  <button type="submit">Apply →</button>
+                  <button
+                    type="button"
+                    onClick={applyCoupon}
+                  >
+                    Apply →
+                  </button>
                 </div>
 
                 {couponMessage && (
@@ -847,7 +1022,7 @@ export default function Checkout() {
                     Remove {appliedCoupon.code}
                   </button>
                 )}
-              </form>
+              </div>
 
               <div className="ns-checkout-summary-row">
                 <span>Total Items ({itemCount})</span>
@@ -904,8 +1079,10 @@ export default function Checkout() {
               <button
                 type="submit"
                 className="ns-checkout-place-order"
+                disabled={isPlacingOrder || loadingCart || !!cartError}
               >
-                Place Order <span>→</span>
+                {isPlacingOrder ? "Placing Order..." : "Place Order"}
+                {!isPlacingOrder && <span> →</span>}
               </button>
 
               <p className="ns-checkout-terms">

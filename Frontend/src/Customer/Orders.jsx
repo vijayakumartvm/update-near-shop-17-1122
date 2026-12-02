@@ -5,6 +5,16 @@ import Common_Footer from "../components/Footer/Common_Footer";
 import "./Orders.css";
 
 const ORDERS_KEY = "nearshop-orders";
+
+const API_URL = "http://localhost:5000/api";
+
+function getCustomerToken() {
+  return (
+    localStorage.getItem("nearshopCustomerToken") ||
+    localStorage.getItem("nearshop-token")
+  );
+}
+
 const CART_KEY = "nearshop-cart";
 
 function readOrders() {
@@ -89,7 +99,7 @@ function formatDateTime(value) {
 
 
 function getStatus(order) {
-  const status = String(order?.status || "Placed")
+  const status = String(order?.status || "pending")
     .trim()
     .toLowerCase();
 
@@ -106,14 +116,20 @@ function getStatus(order) {
     return "Shipped";
   }
 
-  return "Processing";
+  if (
+    status === "confirmed" ||
+    status === "processing"
+  ) {
+    return "Processing";
+  }
+
+  return "Order Placed";
 }
 
-
 function getTrackingStep(order) {
-  const status = String(order?.status || "Placed")
-    .trim()
-    .toLowerCase();
+  const status = String(
+    order?.status || "pending"
+  ).trim().toLowerCase();
 
   if (status === "delivered") return 3;
 
@@ -126,14 +142,14 @@ function getTrackingStep(order) {
 
   if (
     status === "confirmed" ||
-    status === "processing"
+    status === "processing" ||
+    status === "accepted"
   ) {
     return 1;
   }
 
   return 0;
 }
-
 function getPaymentName(method) {
   const names = {
     cod: "Cash on Delivery",
@@ -146,6 +162,46 @@ function getPaymentName(method) {
 
   return names[method] || method || "Not specified";
 }
+
+
+function mapMongoOrder(order) {
+  const shipping = order.shippingAddress || {};
+
+  return {
+    ...order,
+
+    orderId: order.orderNumber || order._id,
+    createdAt: order.createdAt,
+    status: order.orderStatus || "pending",
+
+    grandTotal: Number(order.totalAmount || 0),
+    subtotal: Number(order.subtotal || 0),
+    discount: Number(order.discount || 0),
+    deliveryFee: Number(order.deliveryFee || 0),
+
+    deliveryAddress: {
+      fullName: shipping.fullName || "",
+      phone: shipping.phone || "",
+      house: shipping.addressLine || "",
+      locality: "",
+      landmark: "",
+      city: shipping.city || "",
+      state: shipping.state || "",
+      pincode: shipping.pincode || "",
+    },
+
+    items: (order.items || []).map((item) => ({
+      ...item,
+      id: item._id || item.product,
+      name: item.productName || "Grocery Product",
+      image: item.productImage || "",
+      price: Number(item.price || 0),
+      quantity: Number(item.quantity || 1),
+      unit: item.unit || "1 item",
+    })),
+  };
+}
+
 
 function getProfile() {
   try {
@@ -170,7 +226,9 @@ function getSavedAddress() {
 export default function Orders() {
   const navigate = useNavigate();
 
-  const [orders, setOrders] = useState(readOrders);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
 
   const [selectedOrderId, setSelectedOrderId] = useState(() => {
     const initialOrders = readOrders();
@@ -197,30 +255,70 @@ export default function Orders() {
   });
 
   // Refresh saved orders when the page regains focus.
+
   useEffect(() => {
-    const refreshOrders = () => {
-      setOrders(readOrders());
+    let active = true;
 
-      const profile = getProfile();
-      const address = getSavedAddress();
+    async function loadOrders() {
+      const token = getCustomerToken();
 
-      setUser({
-        name:
-          profile.fullName ||
-          address.fullName ||
-          "NearShop Customer",
-        phone: profile.phone || address.phone || "",
-      });
-    };
+      if (!token) {
+        setOrdersError("Please login to view your orders.");
+        setOrdersLoading(false);
+        return;
+      }
 
-    window.addEventListener("focus", refreshOrders);
-    window.addEventListener("storage", refreshOrders);
+      try {
+        const response = await fetch(
+          `${API_URL}/orders/my-orders`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to load orders.");
+        }
+
+        const mongoOrders = (data.orders || []).map(mapMongoOrder);
+
+        if (active) {
+          setOrders(mongoOrders);
+
+          if (mongoOrders.length > 0) {
+            setSelectedOrderId(
+              getOrderKey(mongoOrders[0], 0)
+            );
+          } else {
+            setSelectedOrderId(null);
+          }
+
+          setOrdersError("");
+        }
+      } catch (error) {
+        console.error("My Orders error:", error);
+
+        if (active) {
+          setOrdersError(error.message);
+        }
+      } finally {
+        if (active) {
+          setOrdersLoading(false);
+        }
+      }
+    }
+
+    loadOrders();
 
     return () => {
-      window.removeEventListener("focus", refreshOrders);
-      window.removeEventListener("storage", refreshOrders);
+      active = false;
     };
   }, []);
+
 
   const filteredOrders = orders.filter((order, index) => {
     const orderId = getOrderKey(order, index);
@@ -621,7 +719,16 @@ export default function Orders() {
                 <span>{filteredOrders.length} found</span>
               </div>
 
-              {filteredOrders.length === 0 ? (
+              {ordersLoading ? (
+                <div className="ns-orders-empty">
+                  <h2>Loading your orders...</h2>
+                </div>
+              ) : ordersError ? (
+                <div className="ns-orders-empty">
+                  <h2>Unable to load orders</h2>
+                  <p>{ordersError}</p>
+                </div>
+              ) : filteredOrders.length === 0 ? (
                 <div className="ns-orders-empty">
                   <div className="ns-orders-empty-icon">🛒</div>
 

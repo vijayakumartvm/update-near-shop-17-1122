@@ -4,164 +4,220 @@ import { Link } from "react-router-dom";
 import "./Seller_Products.css";
 
 import tomatoImage from "../Assets/seller_img/product-fresh-tomatoes.jpg";
-import bananaImage from "../Assets/seller_img/product-banana.jpg";
-import milkImage from "../Assets/seller_img/product-milk.jpg";
-import breadImage from "../Assets/seller_img/product-brown-bread.jpg";
-import oilImage from "../Assets/seller_img/product-cooking-oil.jpg";
 
-const defaultProducts = [
-  {
-    id: "NSP001",
-    name: "Fresh Tomatoes",
-    category: "Fruits & Vegetables",
-    price: 40,
-    stock: 45,
-    sold: 124,
-    image: tomatoImage,
-    status: "Active",
-  },
-  {
-    id: "NSP002",
-    name: "Fresh Bananas",
-    category: "Fruits & Vegetables",
-    price: 50,
-    stock: 30,
-    sold: 98,
-    image: bananaImage,
-    status: "Active",
-  },
-  {
-    id: "NSP003",
-    name: "Fresh Milk",
-    category: "Dairy & Eggs",
-    price: 60,
-    stock: 3,
-    sold: 87,
-    image: milkImage,
-    status: "Active",
-  },
-  {
-    id: "NSP004",
-    name: "Brown Bread",
-    category: "Bakery & Snacks",
-    price: 45,
-    stock: 0,
-    sold: 72,
-    image: breadImage,
-    status: "Inactive",
-  },
-  {
-    id: "NSP005",
-    name: "Cooking Oil",
-    category: "Grocery & Staples",
-    price: 140,
-    stock: 22,
-    sold: 56,
-    image: oilImage,
-    status: "Active",
-  },
-];
+const API_URL = "http://localhost:5000/api";
 
-const categories = [
-  "All Categories",
-  "Fruits & Vegetables",
-  "Dairy & Eggs",
-  "Bakery & Snacks",
-  "Grocery & Staples",
-];
+function getToken() {
+  return localStorage.getItem("nearshop-token");
+}
 
-function getInitialProducts() {
-  try {
-    const saved = localStorage.getItem("nearshopSellerProducts");
+// Supports image URLs, local paths and image objects
+function getImage(product) {
+  const image = product.images?.[0] || product.image;
 
-    if (saved) {
-      const parsed = JSON.parse(saved);
+  if (!image) return tomatoImage;
 
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch (error) {
-    console.error("Could not load saved products:", error);
+  const imageUrl =
+    typeof image === "object"
+      ? image.url || image.path || image.secure_url
+      : image;
+
+  if (!imageUrl || typeof imageUrl !== "string") {
+    return tomatoImage;
   }
 
-  return defaultProducts;
+  if (
+    imageUrl.startsWith("data:") ||
+    imageUrl.startsWith("http://") ||
+    imageUrl.startsWith("https://")
+  ) {
+    return imageUrl;
+  }
+
+  return imageUrl.startsWith("/")
+    ? `http://localhost:5000${imageUrl}`
+    : `http://localhost:5000/${imageUrl}`;
+}
+
+function getProductStatus(status) {
+  const statusMap = {
+    approved: "Active",
+    pending: "Pending",
+    rejected: "Rejected",
+    inactive: "Inactive",
+  };
+
+  return statusMap[String(status || "").toLowerCase()] || status || "Pending";
+}
+
+function getStatusClass(status) {
+  const statusMap = {
+    Active: "status-active",
+    Pending: "status-pending",
+    Rejected: "status-rejected",
+    Inactive: "status-inactive",
+  };
+
+  return statusMap[status] || "status-inactive";
+}
+
+// Handles common API response formats
+function extractProducts(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.products)) return data.products;
+  if (Array.isArray(data?.data)) return data.data;
+  if (Array.isArray(data?.data?.products)) return data.data.products;
+  if (Array.isArray(data?.data?.data)) return data.data.data;
+
+  return [];
 }
 
 export default function Seller_Products() {
-  const [products, setProducts] = useState(getInitialProducts);
+  const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All Categories");
   const [statusFilter, setStatusFilter] = useState("All");
   const [notice, setNotice] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
+  const [sellerName, setSellerName] = useState("Seller Store");
+
+  // Load seller profile
+  async function fetchSellerProfile() {
+    try {
+      const token = getToken();
+      if (!token) return;
+
+      const response = await fetch(`${API_URL}/sellers/profile`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.seller?.storeName) {
+        setSellerName(data.seller.storeName);
+      }
+    } catch (err) {
+      console.error("Seller profile error:", err);
+    }
+  }
+
+  // Load products from MongoDB
+  async function fetchProducts() {
+    try {
+      setLoading(true);
+      setError("");
+
+      const token = getToken();
+
+      if (!token) {
+        throw new Error(
+          "Seller login token not found. Please log in again."
+        );
+      }
+
+      const response = await fetch(
+        `${API_URL}/products/my-products`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Unable to load seller products."
+        );
+      }
+
+      const productList = extractProducts(data);
+
+      const formattedProducts = productList.map((product) => ({
+        ...product,
+        id: product._id,
+        categoryName:
+          typeof product.category === "object"
+            ? product.category?.name || "Uncategorized"
+            : product.category || "Uncategorized",
+        image: getImage(product),
+        displayStatus: getProductStatus(product.status),
+      }));
+
+      setProducts(formattedProducts);
+    } catch (err) {
+      console.error("Fetch seller products error:", err);
+      setError(err.message || "Unable to load products.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        "nearshopSellerProducts",
-        JSON.stringify(products)
-      );
-    } catch (error) {
-      console.error("Could not save products:", error);
-    }
+    fetchProducts();
+    fetchSellerProfile();
+  }, []);
+
+  // Get categories from loaded products
+  const categories = useMemo(() => {
+    const names = [
+      ...new Set(products.map((product) => product.categoryName)),
+    ];
+
+    return ["All Categories", ...names];
   }, [products]);
 
+  // Search and filter products
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return products.filter((product) => {
       const matchesSearch =
-        product.name?.toLowerCase().includes(query) ||
-        product.id?.toLowerCase().includes(query);
+        String(product.name || "").toLowerCase().includes(query) ||
+        String(product._id || "").toLowerCase().includes(query) ||
+        String(product.sku || "").toLowerCase().includes(query);
 
       const matchesCategory =
         category === "All Categories" ||
-        product.category === category;
+        product.categoryName === category;
+
+      const stock = Number(product.stock || 0);
 
       const matchesStatus =
         statusFilter === "All" ||
         (statusFilter === "Low Stock"
-          ? Number(product.stock) > 0 &&
-            Number(product.stock) <= 5
+          ? stock > 0 && stock <= 5
           : statusFilter === "Out of Stock"
-          ? Number(product.stock) === 0
-          : product.status === statusFilter);
+          ? stock === 0
+          : product.displayStatus === statusFilter);
 
       return matchesSearch && matchesCategory && matchesStatus;
     });
   }, [products, search, category, statusFilter]);
 
+  // Dashboard counts
   const activeCount = products.filter(
-    (product) => product.status === "Active"
+    (product) => product.displayStatus === "Active"
   ).length;
 
-  const lowStockCount = products.filter(
-    (product) =>
-      Number(product.stock) > 0 &&
-      Number(product.stock) <= 5
-  ).length;
+  const lowStockCount = products.filter((product) => {
+    const stock = Number(product.stock || 0);
+    return stock > 0 && stock <= 5;
+  }).length;
 
   const outOfStockCount = products.filter(
-    (product) => Number(product.stock) === 0
+    (product) => Number(product.stock || 0) === 0
   ).length;
 
-  function toggleStatus(id) {
-    setProducts((current) =>
-      current.map((product) =>
-        product.id === id
-          ? {
-              ...product,
-              status:
-                product.status === "Active" ? "Inactive" : "Active",
-            }
-          : product
-      )
-    );
-
-    setNotice("Product status updated.");
-  }
-
-  function deleteProduct(id) {
+  // Delete product from MongoDB
+  async function deleteProduct(id) {
     const product = products.find((item) => item.id === id);
 
     if (!product) return;
@@ -172,11 +228,42 @@ export default function Seller_Products() {
 
     if (!confirmed) return;
 
-    setProducts((current) =>
-      current.filter((item) => item.id !== id)
-    );
+    try {
+      const token = getToken();
 
-    setNotice("Product deleted successfully.");
+      if (!token) {
+        throw new Error("Please log in again.");
+      }
+
+      setDeletingId(id);
+      setError("");
+      setNotice("");
+
+      const response = await fetch(`${API_URL}/products/${id}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to delete product.");
+      }
+
+      setProducts((current) =>
+        current.filter((item) => item.id !== id)
+      );
+
+      setNotice("Product deleted successfully.");
+    } catch (err) {
+      console.error("Delete product error:", err);
+      setError(err.message || "Product could not be deleted.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   function resetFilters() {
@@ -187,6 +274,7 @@ export default function Seller_Products() {
 
   return (
     <div className="nsp-page">
+      {/* SIDEBAR */}
       <aside className="nsp-sidebar">
         <Link to="/seller/dashboard" className="nsp-logo">
           <span className="nsp-logo-icon">🌿</span>
@@ -237,6 +325,7 @@ export default function Seller_Products() {
         </small>
       </aside>
 
+      {/* MAIN CONTENT */}
       <main className="nsp-main">
         <header className="nsp-header">
           <div className="nsp-mobile-brand">🌿 NearShop</div>
@@ -255,7 +344,7 @@ export default function Seller_Products() {
           <div className="nsp-account">
             <span className="nsp-account-avatar">♙</span>
             <span>
-              <strong>Fresh Basket Store</strong>
+              <strong>{sellerName}</strong>
               <small>Seller account</small>
             </span>
           </div>
@@ -265,13 +354,12 @@ export default function Seller_Products() {
           <div className="nsp-page-heading">
             <div>
               <h1>Product Management</h1>
-              <p>Manage your products, prices, availability and stock.</p>
+              <p>
+                Manage your products, prices, availability and stock.
+              </p>
             </div>
 
-            <Link
-              to="/seller/add-product"
-              className="nsp-add-button"
-            >
+            <Link to="/seller/add-product" className="nsp-add-button">
               <span>＋</span> Add New Product
             </Link>
           </div>
@@ -289,6 +377,20 @@ export default function Seller_Products() {
             </div>
           )}
 
+          {error && (
+            <div className="nsp-notice" role="alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => setError("")}
+                aria-label="Dismiss error"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {/* SUMMARY CARDS */}
           <section className="nsp-summary-grid">
             <article className="nsp-summary-card">
               <div className="nsp-summary-icon summary-green">▣</div>
@@ -304,7 +406,7 @@ export default function Seller_Products() {
               <div>
                 <span>Active Products</span>
                 <strong>{activeCount}</strong>
-                <small>Currently enabled</small>
+                <small>Approved products</small>
               </div>
             </article>
 
@@ -327,13 +429,13 @@ export default function Seller_Products() {
             </article>
           </section>
 
+          {/* PRODUCT TABLE */}
           <section className="nsp-product-panel">
             <div className="nsp-panel-heading">
               <div>
                 <h2>Your Products</h2>
                 <p>
-                  Showing {filteredProducts.length} of {products.length}{" "}
-                  products
+                  Showing {filteredProducts.length} of {products.length} products
                 </p>
               </div>
             </div>
@@ -363,13 +465,13 @@ export default function Seller_Products() {
 
               <select
                 value={statusFilter}
-                onChange={(event) =>
-                  setStatusFilter(event.target.value)
-                }
+                onChange={(event) => setStatusFilter(event.target.value)}
                 aria-label="Filter by product status"
               >
                 <option value="All">All Status</option>
                 <option value="Active">Active</option>
+                <option value="Pending">Pending</option>
+                <option value="Rejected">Rejected</option>
                 <option value="Inactive">Inactive</option>
                 <option value="Low Stock">Low Stock</option>
                 <option value="Out of Stock">Out of Stock</option>
@@ -400,95 +502,107 @@ export default function Seller_Products() {
                 </thead>
 
                 <tbody>
-                  {filteredProducts.map((product) => (
-                    <tr key={product.id}>
-                      <td>
-                        <div className="nsp-product-cell">
-                          <img
-                            src={product.image || tomatoImage}
-                            alt={product.name}
-                            className="nsp-product-image"
-                            loading="lazy"
-                            onError={(event) => {
-                              event.currentTarget.style.visibility = "hidden";
-                            }}
-                          />
-                          <strong>{product.name}</strong>
-                        </div>
-                      </td>
-
-                      <td className="nsp-product-id">{product.id}</td>
-
-                      <td>{product.category}</td>
-
-                      <td className="nsp-price">
-                        ₹{Number(product.price || 0).toLocaleString("en-IN")}
-                      </td>
-
-                      <td>
-                        <span
-                          className={`nsp-stock ${
-                            Number(product.stock) === 0
-                              ? "stock-empty"
-                              : Number(product.stock) <= 5
-                              ? "stock-low"
-                              : "stock-good"
-                          }`}
-                        >
-                          {product.stock} units
-                        </span>
-                      </td>
-
-                      <td>{product.sold ?? 0}</td>
-
-                      <td>
-                        <button
-                          type="button"
-                          className={`nsp-status-button ${
-                            product.status === "Active"
-                              ? "status-active"
-                              : "status-inactive"
-                          }`}
-                          onClick={() => toggleStatus(product.id)}
-                          title="Click to change status"
-                        >
-                          <span />
-                          {product.status}
-                        </button>
-                      </td>
-
-                      <td>
-                        <div className="nsp-row-actions">
-                          <Link
-                            to={`/seller/products/edit/${product.id}`}
-                            className="nsp-edit-button"
-                            aria-label={`Edit ${product.name}`}
-                            title="Edit product"
-                          >
-                            ✎
-                          </Link>
-
-                          <button
-                            type="button"
-                            className="nsp-delete-button"
-                            onClick={() => deleteProduct(product.id)}
-                            aria-label={`Delete ${product.name}`}
-                            title="Delete product"
-                          >
-                            🗑
-                          </button>
-                        </div>
+                  {loading ? (
+                    <tr>
+                      <td colSpan="8" className="nsp-no-products">
+                        Loading your products...
                       </td>
                     </tr>
-                  ))}
+                  ) : filteredProducts.length > 0 ? (
+                    filteredProducts.map((product) => (
+                      <tr key={product.id}>
+                        <td>
+                          <div className="nsp-product-cell">
+                            <img
+                              src={product.image}
+                              alt={product.name || "Product"}
+                              className="nsp-product-image"
+                              loading="lazy"
+                              onError={(event) => {
+                                event.currentTarget.src = tomatoImage;
+                              }}
+                            />
+                            <strong>{product.name}</strong>
+                          </div>
+                        </td>
 
-                  {filteredProducts.length === 0 && (
+                        <td className="nsp-product-id">
+                          {product.sku || product.id?.slice(-8)}
+                        </td>
+
+                        <td>{product.categoryName}</td>
+
+                        <td className="nsp-price">
+                          ₹{Number(product.price || 0).toLocaleString("en-IN")}
+                        </td>
+
+                        <td>
+                          <span
+                            className={`nsp-stock ${
+                              Number(product.stock) === 0
+                                ? "stock-empty"
+                                : Number(product.stock) <= 5
+                                ? "stock-low"
+                                : "stock-good"
+                            }`}
+                          >
+                            {product.stock ?? 0} units
+                          </span>
+                        </td>
+
+                        <td>{product.sold ?? 0}</td>
+
+                        <td>
+                          <span
+                            className={`nsp-status-button ${getStatusClass(
+                              product.displayStatus
+                            )}`}
+                          >
+                            <span />
+                            {product.displayStatus}
+                          </span>
+                        </td>
+
+                        <td>
+                          <div className="nsp-row-actions">
+                            <Link
+                              to={`/seller/products/edit/${product.id}`}
+                              className="nsp-edit-button"
+                              aria-label={`Edit ${product.name}`}
+                              title="Edit product"
+                            >
+                              ✎
+                            </Link>
+
+                            <button
+                              type="button"
+                              className="nsp-delete-button"
+                              onClick={() => deleteProduct(product.id)}
+                              disabled={deletingId === product.id}
+                              aria-label={`Delete ${product.name}`}
+                              title="Delete product"
+                            >
+                              {deletingId === product.id ? "..." : "🗑"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
                     <tr>
                       <td colSpan="8" className="nsp-no-products">
                         <span>📦</span>
-                        <strong>No products found</strong>
-                        <p>Try changing your search or filters.</p>
-                        <button onClick={resetFilters} type="button">
+                        <strong>
+                          {products.length === 0
+                            ? "No products added yet"
+                            : "No products found"}
+                        </strong>
+                        <p>
+                          {products.length === 0
+                            ? "Add your first product to get started."
+                            : "Try changing your search or filters."}
+                        </p>
+                        <button type="button" onClick={resetFilters}>
                           Clear Filters
                         </button>
                       </td>
@@ -500,10 +614,13 @@ export default function Seller_Products() {
 
             <div className="nsp-table-footer">
               <span>{filteredProducts.length} products displayed</span>
-              <Link to="/seller/add-product">＋ Add another product</Link>
+              <Link to="/seller/add-product">
+                ＋ Add another product
+              </Link>
             </div>
           </section>
 
+          {/* FOOTER */}
           <footer className="nsp-footer">
             <span>© 2026 NearShop. All rights reserved.</span>
             <span>Local Stores ♥ Stronger Communities</span>

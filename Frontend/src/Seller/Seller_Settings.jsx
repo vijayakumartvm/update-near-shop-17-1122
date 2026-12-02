@@ -55,6 +55,71 @@ export default function Seller_Settings() {
     document.title = "Seller Settings | NearShop";
   }, []);
 
+  // LOAD SELLER PROFILE FROM MONGODB
+  useEffect(() => {
+    const fetchSellerProfile = async () => {
+      try {
+        const token = localStorage.getItem("nearshop-token");
+
+        if (!token) {
+          throw new Error("Please log in as a seller.");
+        }
+
+        const response = await fetch(
+          "http://localhost:5000/api/sellers/profile",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.message || "Failed to load seller profile"
+          );
+        }
+
+        const seller = data.seller || {};
+        const hours = String(seller.openingHours || "").split("-");
+
+        setSettings((current) => ({
+          ...current,
+          storeName: seller.storeName || "",
+          ownerName: seller.user?.name || "",
+          email:
+            seller.supportEmail ||
+            seller.user?.email ||
+            "",
+          phone:
+            seller.contactPhone ||
+            seller.user?.phone ||
+            "",
+          category: seller.storeCategory || "Grocery",
+          address: seller.address?.street || "",
+          city: seller.address?.city || "",
+          state: seller.address?.state || "",
+          pincode: seller.address?.pincode || "",
+          deliveryRadius: String(
+            seller.deliveryRadius ?? 5
+          ),
+          openingTime: hours[0]?.trim() || "08:00",
+          closingTime: hours[1]?.trim() || "21:00",
+          description: seller.storeDescription || "",
+          storeStatus:
+            seller.isStoreOpen === false ? "Closed" : "Open",
+        }));
+      } catch (error) {
+        console.error("Seller profile loading error:", error);
+        setNotice(error.message);
+      }
+    };
+
+    fetchSellerProfile();
+  }, []);
+
   function handleChange(event) {
     const { name, value, type, checked } = event.target;
 
@@ -96,7 +161,8 @@ export default function Seller_Settings() {
       settings.pincode &&
       !/^\d{6}$/.test(settings.pincode.trim())
     ) {
-      nextErrors.pincode = "Enter a 6-digit Indian PIN code.";
+      nextErrors.pincode =
+        "Enter a 6-digit Indian PIN code.";
     }
 
     const radius = Number(settings.deliveryRadius);
@@ -104,17 +170,19 @@ export default function Seller_Settings() {
     if (
       !Number.isFinite(radius) ||
       radius < 1 ||
-      radius > 100
+      radius > 50
     ) {
       nextErrors.deliveryRadius =
-        "Delivery radius must be between 1 and 100 km.";
+        "Delivery radius must be between 1 and 50 km.";
     }
 
     setErrors(nextErrors);
+
     return Object.keys(nextErrors).length === 0;
   }
 
-  function saveSettings(event) {
+  // SAVE STORE SETTINGS TO MONGODB
+  async function saveSettings(event) {
     event.preventDefault();
     setNotice("");
 
@@ -126,33 +194,70 @@ export default function Seller_Settings() {
     setSaving(true);
 
     try {
-      const cleanedSettings = {
-        ...settings,
+      const token = localStorage.getItem("nearshop-token");
+
+      if (!token) {
+        throw new Error("Please log in as a seller.");
+      }
+
+      const payload = {
         storeName: settings.storeName.trim(),
-        ownerName: settings.ownerName.trim(),
-        email: settings.email.trim(),
-        phone: settings.phone.trim(),
-        address: settings.address.trim(),
-        city: settings.city.trim(),
-        state: settings.state.trim(),
-        pincode: settings.pincode.trim(),
-        description: settings.description.trim(),
-        updatedAt: new Date().toISOString(),
+        storeDescription: settings.description.trim(),
+        storeCategory: settings.category,
+        contactPhone: settings.phone.trim(),
+        supportEmail: settings.email.trim(),
+
+        address: {
+          street: settings.address.trim(),
+          city: settings.city.trim(),
+          state: settings.state.trim(),
+          pincode: settings.pincode.trim(),
+          country: "India",
+        },
+
+        openingHours: `${settings.openingTime} - ${settings.closingTime}`,
+        deliveryRadius: Number(settings.deliveryRadius),
+        isStoreOpen: settings.storeStatus === "Open",
+      };
+
+      const response = await fetch(
+        "http://localhost:5000/api/sellers/profile",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Failed to save seller settings"
+        );
+      }
+
+      // Notification preferences remain browser-local
+      const notificationSettings = {
+        emailNotifications: settings.emailNotifications,
+        orderNotifications: settings.orderNotifications,
+        lowStockNotifications: settings.lowStockNotifications,
+        promotionalNotifications:
+          settings.promotionalNotifications,
       };
 
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify(cleanedSettings)
+        JSON.stringify(notificationSettings)
       );
 
-      setSettings(cleanedSettings);
-      setNotice("Your settings have been saved successfully.");
+      setNotice("Store settings saved successfully to MongoDB.");
     } catch (error) {
       console.error("Could not save seller settings:", error);
-
-      setNotice(
-        "Could not save settings. Check your browser storage and try again."
-      );
+      setNotice(error.message);
     } finally {
       setSaving(false);
     }
@@ -160,16 +265,24 @@ export default function Seller_Settings() {
 
   function resetSettings() {
     const confirmed = window.confirm(
-      "Reset all settings to the default values?"
+      "Reset notification preferences to their default values? This will not delete your MongoDB store profile."
     );
 
     if (!confirmed) return;
 
     try {
       localStorage.removeItem(STORAGE_KEY);
-      setSettings(defaultSettings);
+
+      setSettings((current) => ({
+        ...current,
+        emailNotifications: true,
+        orderNotifications: true,
+        lowStockNotifications: true,
+        promotionalNotifications: false,
+      }));
+
       setErrors({});
-      setNotice("Settings have been reset.");
+      setNotice("Notification preferences have been reset.");
     } catch (error) {
       console.error("Could not reset settings:", error);
       setNotice("Could not reset settings.");
@@ -250,7 +363,9 @@ export default function Seller_Settings() {
         <div className="nss-content">
           <section className="nss-heading">
             <div>
-              <p className="nss-eyebrow">PREFERENCES & CONFIGURATION</p>
+              <p className="nss-eyebrow">
+                PREFERENCES & CONFIGURATION
+              </p>
               <h1>Store Settings</h1>
               <p>
                 Manage your store information, delivery preferences, and
@@ -301,7 +416,9 @@ export default function Seller_Settings() {
               <div className="nss-menu-help">
                 <span>💡</span>
                 <strong>Need help?</strong>
-                <p>Keep your contact details and store hours up to date.</p>
+                <p>
+                  Keep your contact details and store hours up to date.
+                </p>
               </div>
             </aside>
 
@@ -322,7 +439,9 @@ export default function Seller_Settings() {
                     <div className="nss-store-preview">
                       <div className="nss-preview-avatar">🌿</div>
                       <div>
-                        <strong>{settings.storeName || "Your Store Name"}</strong>
+                        <strong>
+                          {settings.storeName || "Your Store Name"}
+                        </strong>
                         <span>
                           {settings.category} · {settings.city || "Your City"}
                         </span>
@@ -382,9 +501,7 @@ export default function Seller_Settings() {
                       </div>
 
                       <div className="nss-field">
-                        <label htmlFor="settings-owner">
-                          Owner Name
-                        </label>
+                        <label htmlFor="settings-owner">Owner Name</label>
                         <input
                           id="settings-owner"
                           name="ownerName"
@@ -416,9 +533,7 @@ export default function Seller_Settings() {
                       </div>
 
                       <div className="nss-field">
-                        <label htmlFor="settings-email">
-                          Email Address
-                        </label>
+                        <label htmlFor="settings-email">Email Address</label>
                         <input
                           id="settings-email"
                           name="email"
@@ -549,7 +664,7 @@ export default function Seller_Settings() {
                           name="deliveryRadius"
                           type="number"
                           min="1"
-                          max="100"
+                          max="50"
                           value={settings.deliveryRadius}
                           onChange={handleChange}
                           aria-invalid={Boolean(errors.deliveryRadius)}
@@ -562,9 +677,7 @@ export default function Seller_Settings() {
                       </div>
 
                       <div className="nss-field">
-                        <label htmlFor="settings-opening">
-                          Opening Time
-                        </label>
+                        <label htmlFor="settings-opening">Opening Time</label>
                         <input
                           id="settings-opening"
                           name="openingTime"
@@ -575,9 +688,7 @@ export default function Seller_Settings() {
                       </div>
 
                       <div className="nss-field">
-                        <label htmlFor="settings-closing">
-                          Closing Time
-                        </label>
+                        <label htmlFor="settings-closing">Closing Time</label>
                         <input
                           id="settings-closing"
                           name="closingTime"
@@ -592,8 +703,8 @@ export default function Seller_Settings() {
                       <span>ⓘ</span>
                       <p>
                         These are saved delivery preferences. Actual delivery
-                        availability and distance validation require integration
-                        with your order and location services.
+                        availability and distance validation require
+                        integration with your order and location services.
                       </p>
                     </div>
                   </>
@@ -606,7 +717,8 @@ export default function Seller_Settings() {
                       <div>
                         <h2>Notification Preferences</h2>
                         <p>
-                          Choose which notification preferences to keep enabled.
+                          Choose which notification preferences to keep
+                          enabled.
                         </p>
                       </div>
                     </div>
@@ -745,7 +857,7 @@ export default function Seller_Settings() {
                         <p>
                           Password changes, login sessions, and two-factor
                           authentication must be connected to your backend
-                          authentication system. This demo page does not change
+                          authentication system. This page does not change
                           your password.
                         </p>
                       </div>

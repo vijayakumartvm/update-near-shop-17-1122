@@ -53,6 +53,11 @@ export const authorize = (...roles) => {
                 message: "Authentication required",
             });
         }
+        console.log("AUTHORIZATION CHECK:", {
+            databaseUserRole: req.user.role,
+            allowedRoles: roles,
+            userId: req.user._id,
+        });
 
         if (!roles.includes(req.user.role)) {
             return res.status(403).json({

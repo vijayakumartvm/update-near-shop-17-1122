@@ -444,6 +444,7 @@ export const categoryData = {
       { id: 6, name: "Popcorn", type: "Popcorn", image: pandry_popcorn, price: 120, oldPrice: 150, rating: 4.6, reviews: 320, weight: "1 kg", discount: "25% OFF" },
       { id: 7, name: "Pretzels & Breadsticks", type: "Pretzels & Breadsticks", image: pandry_pretzels_breadsticks, price: 120, oldPrice: 150, rating: 4.6, reviews: 320, weight: "1 kg", discount: "25% OFF" },
       { id: 8, name: "Savory Snacks", type: "Savory Snacks", image: pandry_savory, price: 120, oldPrice: 150, rating: 4.6, reviews: 320, weight: "1 kg", discount: "25% OFF" },
+      
     ],
   },
   meat: {

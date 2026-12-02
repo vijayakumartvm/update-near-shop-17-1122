@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Search,
@@ -21,8 +20,31 @@ import {
 } from "lucide-react";
 import "./Admin_Coupons.css";
 
-const COUPON_KEY = "nearshopAdminCoupons";
-const CREDIT_KEY = "nearshopAdminWalletCredits";
+const API_URL = "http://localhost:5000/api/coupons";
+const WALLET_API_URL = "http://localhost:5000/api/wallet";
+
+function getAdminToken() {
+  return localStorage.getItem("nearshopAdminToken");
+}
+
+function mapCouponFromAPI(coupon) {
+  return {
+    id: coupon._id,
+    code: coupon.code || "",
+    title: coupon.title || coupon.description || "",
+    description: coupon.description || "",
+    type: coupon.couponType || "fixed",
+    value: Number(coupon.discountValue || 0),
+    minOrder: Number(coupon.minimumOrderAmount || 0),
+    maxDiscount: Number(coupon.maximumDiscount || 0),
+    usageLimit: Number(coupon.usageLimit || 0),
+    usedCount: Number(coupon.usedCount || 0),
+    expiresOn: coupon.validUntil
+      ? new Date(coupon.validUntil).toISOString().slice(0, 10)
+      : "",
+    status: coupon.isActive ? "Active" : "Inactive",
+  };
+}
 
 const defaultCoupons = [
   {
@@ -97,22 +119,6 @@ const defaultCoupons = [
   },
 ];
 
-const defaultCredits = [
-  {
-    id: 1,
-    customerName: "Demo Customer",
-    email: "customer@example.com",
-    ticketReference: "DEMO-TICKET-001",
-    source: "Movie ticket voucher",
-    amount: 300,
-    balance: 300,
-    issuedOn: "2026-10-22",
-    expiresOn: "2026-12-31",
-    verified: true,
-    status: "Available",
-  },
-];
-
 const emptyCoupon = {
   code: "",
   title: "",
@@ -137,24 +143,12 @@ const emptyCredit = {
 
 function todayString() {
   const now = new Date();
+
   return [
     now.getFullYear(),
     String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0"),
   ].join("-");
-}
-
-function readStorage(key, fallback) {
-  try {
-    const saved = localStorage.getItem(key);
-    if (!saved) return fallback;
-
-    const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : fallback;
-  } catch (error) {
-    console.error(`Unable to read ${key}:`, error);
-    return fallback;
-  }
 }
 
 function formatMoney(value) {
@@ -184,7 +178,9 @@ function couponStatus(coupon) {
 
 function creditStatus(credit) {
   if (Number(credit.balance) <= 0) return "Redeemed";
-  if (credit.expiresOn < todayString()) return "Expired";
+  if (credit.expiresOn && credit.expiresOn < todayString()) {
+    return "Expired";
+  }
   return "Available";
 }
 
@@ -195,12 +191,11 @@ function discountLabel(coupon) {
 }
 
 export default function Admin_Coupons() {
-  const [coupons, setCoupons] = useState(() =>
-    readStorage(COUPON_KEY, defaultCoupons)
-  );
-  const [credits, setCredits] = useState(() =>
-    readStorage(CREDIT_KEY, defaultCredits)
-  );
+  const [coupons, setCoupons] = useState([]);
+  const [loadingCoupons, setLoadingCoupons] = useState(true);
+
+  const [credits, setCredits] = useState([]);
+  const [loadingCredits, setLoadingCredits] = useState(true);
 
   const [activeTab, setActiveTab] = useState("coupons");
   const [couponSearch, setCouponSearch] = useState("");
@@ -220,12 +215,104 @@ export default function Admin_Coupons() {
   const [demoWalletAmount, setDemoWalletAmount] = useState("300");
 
   useEffect(() => {
-    localStorage.setItem(COUPON_KEY, JSON.stringify(coupons));
-  }, [coupons]);
+    fetchCoupons();
+    fetchWalletTransactions();
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem(CREDIT_KEY, JSON.stringify(credits));
-  }, [credits]);
+  function notify(message) {
+    setNotice(message);
+  }
+
+  async function fetchCoupons() {
+    try {
+      setLoadingCoupons(true);
+
+      const token = getAdminToken();
+
+      if (!token) {
+        throw new Error("Admin login expired. Please log in again.");
+      }
+
+      const response = await fetch(
+        `${API_URL}?page=1&limit=50`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to load coupons.");
+      }
+
+      setCoupons((data.coupons || []).map(mapCouponFromAPI));
+    } catch (error) {
+      console.error("Coupon loading error:", error);
+      notify(error.message);
+    } finally {
+      setLoadingCoupons(false);
+    }
+  }
+
+  async function fetchWalletTransactions() {
+    try {
+      setLoadingCredits(true);
+
+      const token = getAdminToken();
+
+      if (!token) {
+        throw new Error("Admin login expired. Please log in again.");
+      }
+
+      const response = await fetch(
+        `${WALLET_API_URL}/transactions`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Unable to load wallet history."
+        );
+      }
+
+      setCredits(
+        (data.transactions || []).map((transaction) => ({
+          id: transaction._id,
+          customerName: transaction.user?.name || "Customer",
+          email: transaction.user?.email || "",
+          ticketReference: transaction.externalReference || "",
+          source: "Movie ticket voucher",
+          amount: Number(transaction.amount || 0),
+          balance: Number(transaction.amount || 0),
+          issuedOn: transaction.createdAt
+            ? transaction.createdAt.slice(0, 10)
+            : "",
+          expiresOn: transaction.expiresAt
+            ? transaction.expiresAt.slice(0, 10)
+            : "",
+          verified: true,
+          status:
+            transaction.status === "completed"
+              ? "Available"
+              : "Redeemed",
+        }))
+      );
+    } catch (error) {
+      console.error("Wallet history error:", error);
+      notify(error.message);
+    } finally {
+      setLoadingCredits(false);
+    }
+  }
 
   const filteredCoupons = useMemo(() => {
     const query = couponSearch.trim().toLowerCase();
@@ -287,10 +374,6 @@ export default function Admin_Coupons() {
   const appliedDemoCredit = Math.min(orderValue, requestedCredit);
   const payableAmount = Math.max(0, orderValue - appliedDemoCredit);
 
-  function notify(message) {
-    setNotice(message);
-  }
-
   function openCreateCoupon() {
     setEditingId(null);
     setCouponForm({
@@ -333,7 +416,7 @@ export default function Admin_Coupons() {
     setFormError("");
   }
 
-  function submitCoupon(event) {
+  async function submitCoupon(event) {
     event.preventDefault();
 
     const code = couponForm.code.trim().toUpperCase().replace(/\s+/g, "");
@@ -391,8 +474,7 @@ export default function Admin_Coupons() {
 
     if (
       coupons.some(
-        (item) =>
-          item.code.toUpperCase() === code && item.id !== editingId
+        (item) => item.code.toUpperCase() === code && item.id !== editingId
       )
     ) {
       setFormError("This coupon code already exists.");
@@ -406,36 +488,66 @@ export default function Admin_Coupons() {
       return;
     }
 
-    const data = {
+    const couponData = {
       code,
       title,
       description: couponForm.description.trim(),
-      type: couponForm.type,
-      value,
-      minOrder,
-      maxDiscount,
+      couponType: couponForm.type,
+      appliesTo: "grocery_order",
+      discountValue: value,
+      minimumOrderAmount: minOrder,
+      maximumDiscount:
+        couponForm.type === "percentage" ? maxDiscount : null,
       usageLimit,
-      usedCount: existing?.usedCount || 0,
-      expiresOn: couponForm.expiresOn,
-      status: couponForm.status,
+      perUserLimit: 1,
+      validFrom: new Date().toISOString(),
+      validUntil: new Date(
+        `${couponForm.expiresOn}T23:59:59`
+      ).toISOString(),
+      isActive: couponForm.status === "Active",
     };
 
-    if (editingId !== null) {
-      setCoupons((previous) =>
-        previous.map((item) =>
-          item.id === editingId ? { ...item, ...data } : item
-        )
+    try {
+      const token = getAdminToken();
+
+      if (!token) {
+        throw new Error("Admin login expired. Please log in again.");
+      }
+
+      const isEditing = editingId !== null;
+
+      const response = await fetch(
+        isEditing ? `${API_URL}/${editingId}` : API_URL,
+        {
+          method: isEditing ? "PUT" : "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(couponData),
+        }
       );
-      notify("Coupon updated in the demo.");
-    } else {
-      setCoupons((previous) => [{ id: Date.now(), ...data }, ...previous]);
-      notify("Coupon created in the demo.");
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Unable to save coupon.");
+      }
+
+      await fetchCoupons();
+      closeModal();
+
+      notify(
+        isEditing
+          ? "Coupon updated successfully."
+          : "Coupon created successfully."
+      );
+    } catch (error) {
+      console.error("Coupon save error:", error);
+      setFormError(error.message);
     }
-
-    closeModal();
   }
-
-  function submitCredit(event) {
+    async function submitCredit(event) {
     event.preventDefault();
 
     const name = creditForm.customerName.trim();
@@ -454,7 +566,7 @@ export default function Admin_Coupons() {
     }
 
     if (!ticketReference) {
-      setFormError("Enter the movie-ticket booking or voucher reference.");
+      setFormError("Enter the movie-ticket booking reference.");
       return;
     }
 
@@ -463,72 +575,138 @@ export default function Admin_Coupons() {
       return;
     }
 
-    if (creditForm.expiresOn < todayString()) {
+    if (!creditForm.expiresOn || creditForm.expiresOn < todayString()) {
       setFormError("Choose today or a future expiry date.");
       return;
     }
 
     if (creditForm.verification !== "yes") {
-      setFormError(
-        "Verify eligibility with the ticket provider before issuing credit."
-      );
+      setFormError("Verify eligibility before issuing credit.");
       return;
     }
 
-    const duplicateReference = credits.some(
-      (credit) =>
-        credit.ticketReference.toLowerCase() ===
-        ticketReference.toLowerCase()
-    );
+    try {
+      const token = getAdminToken();
 
-    if (duplicateReference) {
-      setFormError(
-        "This ticket reference has already been credited in this demo."
+      if (!token) {
+        throw new Error("Admin login expired. Please log in again.");
+      }
+
+      const response = await fetch(`${WALLET_API_URL}/credit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          email,
+          amount,
+          ticketReference,
+          expiresOn: creditForm.expiresOn,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to issue wallet credit.");
+      }
+
+      await fetchWalletTransactions();
+
+      closeModal();
+      setActiveTab("wallet");
+
+      notify(
+        `${formatMoney(amount)} wallet credit issued successfully to ${email}.`
       );
-      return;
+    } catch (error) {
+      console.error("Wallet credit error:", error);
+      setFormError(error.message);
     }
-
-    const newCredit = {
-      id: Date.now(),
-      customerName: name,
-      email,
-      ticketReference,
-      source: "Movie ticket voucher",
-      amount,
-      balance: amount,
-      issuedOn: todayString(),
-      expiresOn: creditForm.expiresOn,
-      verified: true,
-      status: "Available",
-    };
-
-    setCredits((previous) => [newCredit, ...previous]);
-    closeModal();
-    setActiveTab("wallet");
-    notify(`${formatMoney(amount)} demo wallet credit issued to ${email}.`);
   }
 
-  function toggleCoupon(id) {
-    setCoupons((previous) =>
-      previous.map((coupon) =>
-        coupon.id === id
-          ? {
-              ...coupon,
-              status: coupon.status === "Active" ? "Inactive" : "Active",
-            }
-          : coupon
-      )
-    );
-    notify("Coupon status updated in the demo.");
+  async function toggleCoupon(id) {
+    const coupon = coupons.find((item) => item.id === id);
+
+    if (!coupon) return;
+
+    const token = getAdminToken();
+    const nextActive = coupon.status !== "Active";
+
+    try {
+      if (!token) {
+        throw new Error("Admin login token not found. Please log in again.");
+      }
+
+      const response = await fetch(
+        nextActive
+          ? `${API_URL}/${id}`
+          : `${API_URL}/${id}/deactivate`,
+        {
+          method: nextActive ? "PUT" : "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          ...(nextActive
+            ? { body: JSON.stringify({ isActive: true }) }
+            : {}),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to update coupon status.");
+      }
+
+      await fetchCoupons();
+
+      notify(data.message || "Coupon status updated successfully.");
+    } catch (error) {
+      console.error("Coupon status error:", error);
+      notify(error.message);
+    }
   }
 
-  function deleteCoupon(coupon) {
-    if (!window.confirm(`Delete coupon ${coupon.code}?`)) return;
-
-    setCoupons((previous) =>
-      previous.filter((item) => item.id !== coupon.id)
+  async function deleteCoupon(coupon) {
+    const confirmed = window.confirm(
+      "Are you sure you want to remove this coupon? It will be deactivated."
     );
-    notify("Coupon deleted from the demo.");
+
+    if (!confirmed) return;
+
+    try {
+      const token = getAdminToken();
+
+      if (!token) {
+        throw new Error("Please log in again.");
+      }
+
+      const response = await fetch(
+        `${API_URL}/${coupon.id}/deactivate`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to deactivate coupon.");
+      }
+
+      await fetchCoupons();
+
+      notify("Coupon deactivated successfully.");
+    } catch (error) {
+      console.error("Coupon removal error:", error);
+      notify(error.message);
+    }
   }
 
   function redeemDemoCredit(credit) {
@@ -559,7 +737,8 @@ export default function Admin_Coupons() {
     setCredits((previous) =>
       previous.filter((item) => item.id !== credit.id)
     );
-    notify("Credit record deleted from the demo.");
+
+    notify("Credit record deleted from this page.");
   }
 
   async function copyCode(code) {
@@ -571,22 +750,14 @@ export default function Admin_Coupons() {
     }
   }
 
-  function resetDemo() {
-    if (
-      !window.confirm(
-        "Reset coupon and wallet credit data to the sample demo records?"
-      )
-    ) {
-      return;
-    }
-
-    setCoupons(defaultCoupons);
-    setCredits(defaultCredits);
+  function resetFilters() {
     setCouponSearch("");
     setCreditSearch("");
     setCouponStatusFilter("All");
     setCreditStatusFilter("All");
-    notify("Sample coupon and credit records restored.");
+    fetchCoupons();
+    fetchWalletTransactions();
+    notify("Coupon and wallet data refreshed.");
   }
 
   return (
@@ -603,10 +774,10 @@ export default function Admin_Coupons() {
         <button
           type="button"
           className="acpn-secondary-btn"
-          onClick={resetDemo}
+          onClick={resetFilters}
         >
           <RefreshCw size={16} />
-          Reset demo
+          Refresh data
         </button>
       </div>
 
@@ -654,7 +825,7 @@ export default function Admin_Coupons() {
           <div>
             <p>Coupon redemptions</p>
             <h2>{redemptions.toLocaleString("en-IN")}</h2>
-            <span>Sample usage data</span>
+            <span>Recorded coupon usage</span>
           </div>
         </div>
 
@@ -665,7 +836,7 @@ export default function Admin_Coupons() {
           <div>
             <p>Available wallet credits</p>
             <h2>{formatMoney(availableCreditBalance)}</h2>
-            <span>Sample balances not yet used</span>
+            <span>Issued credit amounts</span>
           </div>
         </div>
       </div>
@@ -776,116 +947,126 @@ export default function Admin_Coupons() {
               </thead>
 
               <tbody>
-                {filteredCoupons.map((coupon) => {
-                  const status = couponStatus(coupon);
-                  const limit = Number(coupon.usageLimit) || 0;
-                  const used = Number(coupon.usedCount) || 0;
-                  const usagePercent =
-                    limit > 0 ? Math.min((used / limit) * 100, 100) : 0;
+                {loadingCoupons ? (
+                  <tr>
+                    <td colSpan="7">
+                      <div className="acpn-empty">
+                        <p>Loading coupons...</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredCoupons.map((coupon) => {
+                    const status = couponStatus(coupon);
+                    const limit = Number(coupon.usageLimit) || 0;
+                    const used = Number(coupon.usedCount) || 0;
+                    const usagePercent =
+                      limit > 0 ? Math.min((used / limit) * 100, 100) : 0;
 
-                  return (
-                    <tr key={coupon.id}>
-                      <td>
-                        <div className="acpn-coupon-info">
-                          <div className="acpn-coupon-icon">
-                            <TicketPercent size={19} />
+                    return (
+                      <tr key={coupon.id}>
+                        <td>
+                          <div className="acpn-coupon-info">
+                            <div className="acpn-coupon-icon">
+                              <TicketPercent size={19} />
+                            </div>
+                            <div className="acpn-coupon-text">
+                              <strong>{coupon.title}</strong>
+                              <button
+                                type="button"
+                                className="acpn-code-copy"
+                                onClick={() => copyCode(coupon.code)}
+                              >
+                                {coupon.code}
+                                <Copy size={12} />
+                              </button>
+                            </div>
                           </div>
-                          <div className="acpn-coupon-text">
-                            <strong>{coupon.title}</strong>
+                        </td>
+
+                        <td>
+                          <span className="acpn-discount-badge">
+                            {discountLabel(coupon)}
+                          </span>
+                          {coupon.type === "percentage" &&
+                            Number(coupon.maxDiscount) > 0 && (
+                              <small className="acpn-cell-hint">
+                                Max {formatMoney(coupon.maxDiscount)}
+                              </small>
+                            )}
+                        </td>
+
+                        <td className="acpn-money">
+                          {formatMoney(coupon.minOrder)}
+                        </td>
+
+                        <td>
+                          <div className="acpn-usage">
+                            <div className="acpn-usage-label">
+                              <strong>{used}</strong> / {limit}
+                            </div>
+                            <div className="acpn-progress-track">
+                              <span style={{ width: `${usagePercent}%` }} />
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="acpn-date">
+                          {formatDate(coupon.expiresOn)}
+                        </td>
+
+                        <td>
+                          <span
+                            className={`acpn-status acpn-status-${status.toLowerCase()}`}
+                          >
+                            <span />
+                            {status}
+                          </span>
+                        </td>
+
+                        <td>
+                          <div className="acpn-row-actions">
                             <button
                               type="button"
-                              className="acpn-code-copy"
-                              onClick={() => copyCode(coupon.code)}
+                              className="acpn-icon-btn"
+                              onClick={() => openEditCoupon(coupon)}
+                              aria-label={`Edit ${coupon.code}`}
+                              title="Edit coupon"
                             >
-                              {coupon.code}
-                              <Copy size={12} />
+                              <Pencil size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              className="acpn-icon-btn"
+                              onClick={() => toggleCoupon(coupon.id)}
+                              aria-label={`Toggle ${coupon.code}`}
+                              title="Activate or deactivate"
+                            >
+                              {coupon.status === "Active" ? (
+                                <span className="acpn-toggle-word">OFF</span>
+                              ) : (
+                                <span className="acpn-toggle-word">ON</span>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="acpn-icon-btn acpn-delete-btn"
+                              onClick={() => deleteCoupon(coupon)}
+                              aria-label={`Delete ${coupon.code}`}
+                              title="Delete coupon"
+                            >
+                              <Trash2 size={15} />
                             </button>
                           </div>
-                        </div>
-                      </td>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
 
-                      <td>
-                        <span className="acpn-discount-badge">
-                          {discountLabel(coupon)}
-                        </span>
-                        {coupon.type === "percentage" &&
-                          Number(coupon.maxDiscount) > 0 && (
-                            <small className="acpn-cell-hint">
-                              Max {formatMoney(coupon.maxDiscount)}
-                            </small>
-                          )}
-                      </td>
-
-                      <td className="acpn-money">
-                        {formatMoney(coupon.minOrder)}
-                      </td>
-
-                      <td>
-                        <div className="acpn-usage">
-                          <div className="acpn-usage-label">
-                            <strong>{used}</strong> / {limit}
-                          </div>
-                          <div className="acpn-progress-track">
-                            <span style={{ width: `${usagePercent}%` }} />
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="acpn-date">
-                        {formatDate(coupon.expiresOn)}
-                      </td>
-
-                      <td>
-                        <span
-                          className={`acpn-status acpn-status-${status.toLowerCase()}`}
-                        >
-                          <span />
-                          {status}
-                        </span>
-                      </td>
-
-                      <td>
-                        <div className="acpn-row-actions">
-                          <button
-                            type="button"
-                            className="acpn-icon-btn"
-                            onClick={() => openEditCoupon(coupon)}
-                            aria-label={`Edit ${coupon.code}`}
-                            title="Edit coupon"
-                          >
-                            <Pencil size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            className="acpn-icon-btn"
-                            onClick={() => toggleCoupon(coupon.id)}
-                            aria-label={`Toggle ${coupon.code}`}
-                            title="Activate or deactivate"
-                          >
-                            {coupon.status === "Active" ? (
-                              <span className="acpn-toggle-word">OFF</span>
-                            ) : (
-                              <span className="acpn-toggle-word">ON</span>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            className="acpn-icon-btn acpn-delete-btn"
-                            onClick={() => deleteCoupon(coupon)}
-                            aria-label={`Delete ${coupon.code}`}
-                            title="Delete coupon"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {filteredCoupons.length === 0 && (
+                {!loadingCoupons && filteredCoupons.length === 0 && (
                   <tr>
                     <td colSpan="7">
                       <div className="acpn-empty">
@@ -899,17 +1080,17 @@ export default function Admin_Coupons() {
               </tbody>
             </table>
           </div>
+
           <p className="acpn-demo-note">
             <ShieldCheck size={15} />
-            These are sample coupons. Server-side checkout validation is
-            required before offering real discounts.
+            Server-side checkout validation is required before offering real
+            discounts.
             {expiredCoupons > 0 &&
               ` ${expiredCoupons} coupon(s) have expired.`}
           </p>
         </section>
       )}
-
-      {activeTab === "wallet" && (
+            {activeTab === "wallet" && (
         <section className="acpn-panel">
           <div className="acpn-panel-heading">
             <div>
@@ -969,7 +1150,9 @@ export default function Admin_Coupons() {
                   min="0"
                   step="1"
                   value={demoOrderTotal}
-                  onChange={(event) => setDemoOrderTotal(event.target.value)}
+                  onChange={(event) =>
+                    setDemoOrderTotal(event.target.value)
+                  }
                 />
               </label>
 
@@ -980,7 +1163,9 @@ export default function Admin_Coupons() {
                   min="0"
                   step="1"
                   value={demoWalletAmount}
-                  onChange={(event) => setDemoWalletAmount(event.target.value)}
+                  onChange={(event) =>
+                    setDemoWalletAmount(event.target.value)
+                  }
                 />
               </label>
             </div>
@@ -1047,88 +1232,98 @@ export default function Admin_Coupons() {
               </thead>
 
               <tbody>
-                {filteredCredits.map((credit) => {
-                  const status = creditStatus(credit);
+                {loadingCredits ? (
+                  <tr>
+                    <td colSpan="7">
+                      <div className="acpn-empty">
+                        <p>Loading wallet credits...</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredCredits.map((credit) => {
+                    const status = creditStatus(credit);
 
-                  return (
-                    <tr key={credit.id}>
-                      <td>
-                        <div className="acpn-customer-info">
-                          <div className="acpn-customer-avatar">
-                            {credit.customerName.slice(0, 1).toUpperCase()}
+                    return (
+                      <tr key={credit.id}>
+                        <td>
+                          <div className="acpn-customer-info">
+                            <div className="acpn-customer-avatar">
+                              {credit.customerName.slice(0, 1).toUpperCase()}
+                            </div>
+                            <div>
+                              <strong>{credit.customerName}</strong>
+                              <span>{credit.email}</span>
+                            </div>
                           </div>
-                          <div>
-                            <strong>{credit.customerName}</strong>
-                            <span>{credit.email}</span>
+                        </td>
+
+                        <td>
+                          <div className="acpn-reference">
+                            <strong>{credit.source}</strong>
+                            <span>{credit.ticketReference}</span>
+                            {credit.verified && (
+                              <small>
+                                <ShieldCheck size={12} />
+                                Verified
+                              </small>
+                            )}
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      <td>
-                        <div className="acpn-reference">
-                          <strong>{credit.source}</strong>
-                          <span>{credit.ticketReference}</span>
-                          {credit.verified && (
-                            <small>
-                              <ShieldCheck size={12} />
-                              Verified in demo
-                            </small>
-                          )}
-                        </div>
-                      </td>
+                        <td className="acpn-money">
+                          {formatMoney(credit.amount)}
+                        </td>
 
-                      <td className="acpn-money">
-                        {formatMoney(credit.amount)}
-                      </td>
+                        <td>
+                          <strong className="acpn-balance">
+                            {formatMoney(credit.balance)}
+                          </strong>
+                        </td>
 
-                      <td>
-                        <strong className="acpn-balance">
-                          {formatMoney(credit.balance)}
-                        </strong>
-                      </td>
+                        <td className="acpn-date">
+                          {formatDate(credit.expiresOn)}
+                        </td>
 
-                      <td className="acpn-date">
-                        {formatDate(credit.expiresOn)}
-                      </td>
+                        <td>
+                          <span
+                            className={`acpn-status acpn-status-${status.toLowerCase()}`}
+                          >
+                            <span />
+                            {status}
+                          </span>
+                        </td>
 
-                      <td>
-                        <span
-                          className={`acpn-status acpn-status-${status.toLowerCase()}`}
-                        >
-                          <span />
-                          {status}
-                        </span>
-                      </td>
+                        <td>
+                          <div className="acpn-row-actions">
+                            {status === "Available" && (
+                              <button
+                                type="button"
+                                className="acpn-redeem-btn"
+                                onClick={() => redeemDemoCredit(credit)}
+                                title="Demo only: mark entire balance as used"
+                              >
+                                Use demo
+                              </button>
+                            )}
 
-                      <td>
-                        <div className="acpn-row-actions">
-                          {status === "Available" && (
                             <button
                               type="button"
-                              className="acpn-redeem-btn"
-                              onClick={() => redeemDemoCredit(credit)}
-                              title="Demo only: mark entire balance as used"
+                              className="acpn-icon-btn acpn-delete-btn"
+                              onClick={() => deleteCredit(credit)}
+                              aria-label={`Delete credit ${credit.ticketReference}`}
+                              title="Remove from this page"
                             >
-                              Use demo
+                              <Trash2 size={15} />
                             </button>
-                          )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
 
-                          <button
-                            type="button"
-                            className="acpn-icon-btn acpn-delete-btn"
-                            onClick={() => deleteCredit(credit)}
-                            aria-label={`Delete credit ${credit.ticketReference}`}
-                            title="Delete credit record"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {filteredCredits.length === 0 && (
+                {!loadingCredits && filteredCredits.length === 0 && (
                   <tr>
                     <td colSpan="7">
                       <div className="acpn-empty">
@@ -1148,9 +1343,9 @@ export default function Admin_Coupons() {
 
           <p className="acpn-demo-note">
             <ShieldCheck size={15} />
-            All records shown here are browser-only demo data. Real wallet
-            balances must be tied to authenticated customers and updated by
-            your backend after verified refunds and successful checkout.
+            Wallet credit history is loaded from the backend. The displayed
+            balance is the original credited amount, not the live remaining
+            balance after redemption.
           </p>
         </section>
       )}
@@ -1538,7 +1733,7 @@ export default function Admin_Coupons() {
                 </button>
                 <button type="submit" className="acpn-primary-btn">
                   <Wallet size={16} />
-                  Issue demo credit
+                  Issue wallet credit
                 </button>
               </div>
             </form>

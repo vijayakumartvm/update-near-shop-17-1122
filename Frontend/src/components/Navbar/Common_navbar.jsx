@@ -114,7 +114,7 @@ const Navbar = () => {
                         )}
                     </Link>
 
-                    <Link to="/signin" className="navbar__signin">
+                  <Link to="/customer/login" className="navbar__signin">
                         <UserIcon />
                         <span>Sign in</span>
                     </Link>

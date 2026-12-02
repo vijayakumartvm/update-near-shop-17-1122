@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -15,244 +16,77 @@ import {
   Clock3,
   CheckCircle2,
 } from "lucide-react";
+
 import "./Admin_Dashboard.css";
 
-/* Dashboard summary cards */
+const API_URL = "http://localhost:5000/api";
+
 const stats = [
   {
     title: "Total Revenue",
-    value: "₹2,45,680",
-    change: "+12.5%",
-    note: "vs last month",
     icon: Wallet,
     color: "green",
   },
   {
     title: "Total Orders",
-    value: "1,284",
-    change: "+8.2%",
-    note: "vs last month",
     icon: ShoppingCart,
     color: "orange",
   },
   {
     title: "Active Sellers",
-    value: "86",
-    change: "+5.1%",
-    note: "vs last month",
     icon: Store,
     color: "blue",
   },
   {
     title: "Total Customers",
-    value: "3,462",
-    change: "+10.3%",
-    note: "vs last month",
     icon: Users,
     color: "purple",
   },
 ];
 
-/* Sample monthly chart data */
-const sales = [
-  { month: "Jan", value: 20 },
-  { month: "Feb", value: 34 },
-  { month: "Mar", value: 29 },
-  { month: "Apr", value: 47 },
-  { month: "May", value: 40 },
-  { month: "Jun", value: 62 },
-  { month: "Jul", value: 55 },
-  { month: "Aug", value: 84 },
-];
-
-/* Recent orders with grocery product images */
-const recentOrders = [
-  {
-    id: "#NS1001",
-    product: "Fresh Bananas",
-    image:
-      "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=160&h=160&q=80",
-    customer: "Priya Sharma",
-    initials: "PS",
-    items: "3 items",
-    amount: 1250,
-    status: "Delivered",
-    date: "21 Oct 2026",
-  },
-  {
-    id: "#NS1002",
-    product: "Fresh Milk",
-    image:
-      "https://images.unsplash.com/photo-1563636619-e9143da7973b?auto=format&fit=crop&w=160&h=160&q=80",
-    customer: "Rahul Mehta",
-    initials: "RM",
-    items: "5 items",
-    amount: 2340,
-    status: "Processing",
-    date: "21 Oct 2026",
-  },
-  {
-    id: "#NS1003",
-    product: "Red Tomatoes",
-    image:
-      "https://images.unsplash.com/photo-1546094096-0df4bcaaa337?auto=format&fit=crop&w=160&h=160&q=80",
-    customer: "Sneha Iyer",
-    initials: "SI",
-    items: "2 items",
-    amount: 680,
-    status: "Pending",
-    date: "20 Oct 2026",
-  },
-  {
-    id: "#NS1004",
-    product: "Farm Fresh Eggs",
-    image:
-      "https://images.unsplash.com/photo-1506976785307-8732e854ad03?auto=format&fit=crop&w=160&h=160&q=80",
-    customer: "Arjun Kumar",
-    initials: "AK",
-    items: "4 items",
-    amount: 1980,
-    status: "Delivered",
-    date: "20 Oct 2026",
-  },
-  {
-    id: "#NS1005",
-    product: "Fresh Vegetables",
-    image:
-      "https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=160&h=160&q=80",
-    customer: "Neha Jain",
-    initials: "NJ",
-    items: "1 item",
-    amount: 420,
-    status: "Cancelled",
-    date: "19 Oct 2026",
-  },
-];
-
-/* Sample seller applications */
-const pendingShops = [
-  {
-    id: "APP-1001",
-    name: "Green Mart",
-    owner: "Vikram Singh",
-    date: "20 Oct 2026",
-    initials: "GM",
-    color: "shop-green",
-  },
-  {
-    id: "APP-1002",
-    name: "Daily Fresh",
-    owner: "Anita Rao",
-    date: "20 Oct 2026",
-    initials: "DF",
-    color: "shop-orange",
-  },
-  {
-    id: "APP-1003",
-    name: "Nature Basket",
-    owner: "Suresh Kumar",
-    date: "19 Oct 2026",
-    initials: "NB",
-    color: "shop-yellow",
-  },
-  {
-    id: "APP-1004",
-    name: "Farm to Home",
-    owner: "Kavya Nair",
-    date: "19 Oct 2026",
-    initials: "FH",
-    color: "shop-blue",
-  },
-];
-
-/* Order status counts */
-const orderBreakdown = [
-  {
-    label: "Delivered",
-    count: 820,
-    percentage: "63.9%",
-    color: "delivered",
-  },
-  {
-    label: "Processing",
-    count: 210,
-    percentage: "16.4%",
-    color: "processing",
-  },
-  {
-    label: "Pending",
-    count: 168,
-    percentage: "13.1%",
-    color: "pending",
-  },
-  {
-    label: "Cancelled",
-    count: 86,
-    percentage: "6.6%",
-    color: "cancelled",
-  },
-];
-
 function formatCurrency(value) {
-  return `₹${value.toLocaleString("en-IN")}`;
+  return `₹${Number(value || 0).toLocaleString("en-IN")}`;
+}
+
+function formatDate(value) {
+  if (!value) return "N/A";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "N/A";
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function getStatus(value) {
+  const status = String(value || "Pending").toLowerCase();
+
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 function Admin_Dashboard() {
   const navigate = useNavigate();
+
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const chartSales = (() => {
-    const monthlyData = dashboardData?.monthlySales || [];
-
-    const maxRevenue = Math.max(
-      ...monthlyData.map((item) => Number(item.revenue || 0)),
-      0
-    );
-
-    return Array.from({ length: 12 }, (_, index) => {
-      const monthData = monthlyData.find(
-        (item) => item._id.month === index + 1
-      );
-
-      const revenue = Number(monthData?.revenue || 0);
-
-      return {
-        month: new Date(2000, index).toLocaleString("en-IN", {
-          month: "short",
-        }),
-        value: maxRevenue > 0 ? (revenue / maxRevenue) * 84 : 0,
-      };
-    });
-  })();
-
-  const dashboardStats = stats.map((stat) => ({
-    ...stat,
-    value:
-      stat.title === "Total Revenue"
-        ? `₹${Number(dashboardData?.statistics?.revenue || 0).toLocaleString("en-IN")}`
-        : stat.title === "Total Orders"
-          ? dashboardData?.statistics?.totalOrders ?? 0
-          : stat.title === "Active Sellers"
-            ? dashboardData?.statistics?.totalSellers ?? 0
-            : dashboardData?.statistics?.totalCustomers ?? 0,
-  }));
-
-
-
-
+  // LOAD ADMIN DASHBOARD DATA
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
         const token = localStorage.getItem("nearshopAdminToken");
 
         if (!token) {
-          throw new Error("Please login again.");
+          throw new Error("Admin login token not found. Please login again.");
         }
 
         const response = await fetch(
-          "http://localhost:5000/api/admin/dashboard",
+          `${API_URL}/admin/dashboard`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -263,11 +97,12 @@ function Admin_Dashboard() {
         const data = await response.json();
 
         if (!response.ok || !data.success) {
-          throw new Error(data.message || "Failed to load dashboard");
+          throw new Error(data.message || "Failed to load dashboard.");
         }
 
         setDashboardData(data);
       } catch (err) {
+        console.error("Admin dashboard error:", err);
         setError(err.message);
       } finally {
         setLoading(false);
@@ -277,43 +112,230 @@ function Admin_Dashboard() {
     fetchDashboard();
   }, []);
 
+  const statistics = dashboardData?.statistics || {};
+
+  const recentOrders = dashboardData?.recentOrders || [];
+
+  const pendingShops =
+    dashboardData?.pendingSellerApplications || [];
+
+  // MONTHLY SALES CHART
+  const chartSales = useMemo(() => {
+    const monthlyData = dashboardData?.monthlySales || [];
+
+    return Array.from({ length: 12 }, (_, index) => {
+      const monthData = monthlyData.find(
+        (item) => Number(item?._id?.month) === index + 1
+      );
+
+      return {
+        month: new Date(2000, index).toLocaleString("en-IN", {
+          month: "short",
+        }),
+        revenue: Number(monthData?.revenue || 0),
+      };
+    });
+  }, [dashboardData]);
+
+  const maxRevenue = Math.max(
+    ...chartSales.map((item) => item.revenue),
+    1
+  );
+
+  const chartPoints = chartSales.map((point, index) => {
+    const x = index * (700 / 11);
+    const y = 220 - (point.revenue / maxRevenue) * 190;
+
+    return { ...point, x, y };
+  });
+
+  const chartPath = chartPoints
+    .map((point, index) => {
+      return `${index === 0 ? "M" : "L"}${point.x} ${point.y}`;
+    })
+    .join(" ");
+
+  const chartAreaPath =
+    `${chartPath} L700 220 L0 220 Z`;
+
+  // ORDER STATUS SUMMARY
+  const orderStatusData = dashboardData?.orderStatus || [];
+
+  const statusCounts = {
+    Delivered: 0,
+    Processing: 0,
+    Pending: 0,
+    Cancelled: 0,
+  };
+
+  orderStatusData.forEach((item) => {
+    const status = getStatus(item._id);
+
+    if (statusCounts[status] !== undefined) {
+      statusCounts[status] += Number(item.count || 0);
+    }
+  });
+
+  const totalOrders = Number(statistics.totalOrders || 0);
+
+  const orderBreakdown = [
+    {
+      label: "Delivered",
+      count: statusCounts.Delivered,
+      color: "delivered",
+    },
+    {
+      label: "Processing",
+      count: statusCounts.Processing,
+      color: "processing",
+    },
+    {
+      label: "Pending",
+      count: statusCounts.Pending,
+      color: "pending",
+    },
+    {
+      label: "Cancelled",
+      count: statusCounts.Cancelled,
+      color: "cancelled",
+    },
+  ].map((item) => ({
+    ...item,
+    percentage:
+      totalOrders > 0
+        ? `${((item.count / totalOrders) * 100).toFixed(1)}%`
+        : "0%",
+  }));
+
+  const deliveredCount = statusCounts.Delivered;
+
+  const deliveredPercentage =
+    totalOrders > 0
+      ? ((deliveredCount / totalOrders) * 100).toFixed(1)
+      : "0.0";
+
+  // DASHBOARD CARDS
+  const dashboardStats = stats.map((stat) => {
+    let value = 0;
+
+    if (stat.title === "Total Revenue") {
+      value = formatCurrency(statistics.revenue);
+    } else if (stat.title === "Total Orders") {
+      value = totalOrders.toLocaleString("en-IN");
+    } else if (stat.title === "Active Sellers") {
+      value = Number(statistics.activeSellers || 0).toLocaleString("en-IN");
+    } else if (stat.title === "Total Customers") {
+      value = Number(statistics.totalCustomers || 0).toLocaleString("en-IN");
+    }
+
+    return { ...stat, value };
+  });
+
+  // RECENT ORDER DISPLAY
+  function getOrderProduct(order) {
+    const items = Array.isArray(order.items) ? order.items : [];
+
+    if (items.length === 0) return "Grocery Order";
+
+    const firstItem = items[0];
+
+    return (
+      firstItem?.product?.name ||
+      firstItem?.name ||
+      firstItem?.productName ||
+      "Grocery Order"
+    );
+  }
+
+  function getOrderItemCount(order) {
+    const items = Array.isArray(order.items) ? order.items : [];
+
+    if (items.length === 0) return "Order";
+
+    const quantity = items.reduce(
+      (total, item) => total + Number(item.quantity || 1),
+      0
+    );
+
+    return `${quantity} item${quantity === 1 ? "" : "s"}`;
+  }
+
+  function getOrderId(order) {
+    const id = order._id || order.id || "";
+
+    return `#${String(id).slice(-8).toUpperCase()}`;
+  }
+
+  function getCustomerName(order) {
+    return (
+      order.user?.name ||
+      order.customer?.name ||
+      "Customer"
+    );
+  }
+
+  function getInitials(name) {
+    return String(name)
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join("");
+  }
+
+  // LOADING
+  if (loading) {
+    return (
+      <div className="near-dashboard">
+        <p>Loading admin dashboard...</p>
+      </div>
+    );
+  }
+
+  // ERROR
+  if (error) {
+    return (
+      <div className="near-dashboard">
+        <h2>Unable to load dashboard</h2>
+        <p>{error}</p>
+
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+        >
+          Try Again
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="near-dashboard">
-      {/* Dashboard heading */}
+      {/* DASHBOARD HEADING */}
       <section className="nd-welcome">
         <div>
-          <span className="nd-eyebrow">MARKETPLACE OVERVIEW</span>
+          <span className="nd-eyebrow">
+            MARKETPLACE OVERVIEW
+          </span>
+
           <h2>Dashboard Overview</h2>
+
           <p>
             Here’s what’s happening with your grocery marketplace today.
           </p>
         </div>
 
-        <button
-          className="nd-date-button"
-          type="button"
-          onClick={() =>
-            window.alert("Date filtering will be added when the backend is connected.")
-          }
-        >
+        <div className="nd-date-button">
           <CalendarDays size={17} />
-          <span>Last 30 Days</span>
+          <span>This Year</span>
           <ChevronDown size={15} />
-        </button>
+        </div>
       </section>
 
-      {/* Statistics cards */}
+      {/* STATISTICS CARDS */}
       <section className="nd-stats-grid">
         {dashboardStats.map((stat) => {
           const Icon = stat.icon;
-
-          if (loading) {
-            return <div className="near-dashboard">Loading dashboard...</div>;
-          }
-
-          if (error) {
-            return <div className="near-dashboard">Error: {error}</div>;
-          }
 
           return (
             <article className="nd-stat-card" key={stat.title}>
@@ -326,9 +348,7 @@ function Admin_Dashboard() {
                 <h3>{stat.value}</h3>
 
                 <div className="nd-stat-growth">
-                  <TrendingUp size={12} />
-                  <strong>{stat.change}</strong>
-                  <span>{stat.note}</span>
+                  <span>Live database data</span>
                 </div>
               </div>
 
@@ -346,14 +366,13 @@ function Admin_Dashboard() {
                 )}
               </div>
             </article>
-
           );
         })}
       </section>
 
-      {/* Sales analytics and redesigned Order Status */}
+      {/* ANALYTICS */}
       <section className="nd-analytics-grid">
-        {/* Sales Overview */}
+        {/* SALES OVERVIEW */}
         <article className="nd-panel nd-sales-panel">
           <div className="nd-panel-heading">
             <div>
@@ -361,34 +380,32 @@ function Admin_Dashboard() {
               <p>Monthly marketplace revenue</p>
             </div>
 
-            <button
-              type="button"
-              className="nd-period-button"
-              onClick={() =>
-                window.alert("Chart period selection will be added later.")
-              }
-            >
+            <div className="nd-period-button">
               This Year <ChevronDown size={14} />
-            </button>
+            </div>
           </div>
 
           <div className="nd-chart-summary">
             <span className="nd-chart-dot" />
             <span>Revenue</span>
-            <strong>₹2.45L</strong>
+
+            <strong>
+              {formatCurrency(statistics.revenue)}
+            </strong>
+
             <span className="nd-chart-growth">
-              <ArrowUpRight size={14} />
-              12.5%
+              <TrendingUp size={14} />
+              Current year
             </span>
           </div>
 
           <div className="nd-sales-chart">
             <div className="nd-chart-y-axis">
-              <span>₹80K</span>
-              <span>₹60K</span>
-              <span>₹40K</span>
-              <span>₹20K</span>
-              <span>₹0</span>
+              {[1, 0.75, 0.5, 0.25, 0].map((fraction) => (
+                <span key={fraction}>
+                  {formatCurrency(maxRevenue * fraction)}
+                </span>
+              ))}
             </div>
 
             <div className="nd-chart-plot">
@@ -405,7 +422,7 @@ function Admin_Dashboard() {
                 viewBox="0 0 700 220"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label="Illustrative monthly revenue chart"
+                aria-label="Monthly marketplace revenue chart"
               >
                 <defs>
                   <linearGradient
@@ -420,6 +437,7 @@ function Admin_Dashboard() {
                       stopColor="#2e9b53"
                       stopOpacity="0.22"
                     />
+
                     <stop
                       offset="100%"
                       stopColor="#2e9b53"
@@ -429,20 +447,14 @@ function Admin_Dashboard() {
                 </defs>
 
                 <path
-                  d={`${chartSales.map((point, index) => {
-                    const x = index * (700 / Math.max(chartSales.length - 1, 1));
-                    const y = 220 - point.value * 2.5;
-                    return `${index === 0 ? "M" : "L"}${x} ${y}`;
-                  }).join(" ")} L700 220 L0 220 Z`}
+                  d={chartAreaPath}
                   fill="url(#ndSalesGradient)"
                 />
 
                 <polyline
-                  points={chartSales.map((point, index) => {
-                    const x = index * (700 / Math.max(chartSales.length - 1, 1));
-                    const y = 220 - point.value * 2.5;
-                    return `${x},${y}`;
-                  }).join(" ")}
+                  points={chartPoints
+                    .map((point) => `${point.x},${point.y}`)
+                    .join(" ")}
                   fill="none"
                   stroke="#218447"
                   strokeWidth="3"
@@ -451,11 +463,11 @@ function Admin_Dashboard() {
                   vectorEffect="non-scaling-stroke"
                 />
 
-                {chartSales.map((point, index) => (
+                {chartPoints.map((point) => (
                   <circle
                     key={point.month}
-                    cx={index * 100}
-                    cy={220 - point.value * 2.5}
+                    cx={point.x}
+                    cy={point.y}
                     r="4"
                     fill="#ffffff"
                     stroke="#218447"
@@ -466,15 +478,17 @@ function Admin_Dashboard() {
               </svg>
 
               <div className="nd-chart-months">
-                {sales.map((point) => (
-                  <span key={point.month}>{point.month}</span>
+                {chartSales.map((point) => (
+                  <span key={point.month}>
+                    {point.month}
+                  </span>
                 ))}
               </div>
             </div>
           </div>
         </article>
 
-        {/* Redesigned right-side Order Status */}
+        {/* ORDER STATUS */}
         <article className="nd-panel nd-order-status-panel">
           <div className="nd-panel-heading">
             <div>
@@ -493,9 +507,20 @@ function Admin_Dashboard() {
           </div>
 
           <div className="nd-status-hero">
-            <div className="nd-donut">
+            <div
+              className="nd-donut"
+              style={{
+                background: `conic-gradient(
+                  #269b58 ${deliveredPercentage}%,
+                  #e9a23b ${deliveredPercentage}% 80%,
+                  #e6e9ed 80% 100%
+                )`,
+              }}
+            >
               <div className="nd-donut-center">
-                <strong>1,284</strong>
+                <strong>
+                  {totalOrders.toLocaleString("en-IN")}
+                </strong>
                 <span>Total Orders</span>
               </div>
             </div>
@@ -506,12 +531,13 @@ function Admin_Dashboard() {
               </span>
 
               <h2>
-                820 <small>/ 1,284</small>
+                {deliveredCount.toLocaleString("en-IN")}{" "}
+                <small>/ {totalOrders.toLocaleString("en-IN")}</small>
               </h2>
 
               <p>
                 <CheckCircle2 size={14} />
-                63.9% delivered
+                {deliveredPercentage}% delivered
               </p>
             </div>
           </div>
@@ -521,10 +547,15 @@ function Admin_Dashboard() {
               <div className="nd-status-row" key={item.label}>
                 <div className="nd-status-row-heading">
                   <span className={`nd-status-dot ${item.color}`} />
+
                   <span className="nd-status-row-label">
                     {item.label}
                   </span>
-                  <strong>{item.count}</strong>
+
+                  <strong>
+                    {item.count.toLocaleString("en-IN")}
+                  </strong>
+
                   <small>{item.percentage}</small>
                 </div>
 
@@ -550,9 +581,10 @@ function Admin_Dashboard() {
               <span className="nd-status-bottom-icon pending-icon">
                 <Clock3 size={17} />
               </span>
+
               <div>
                 <small>Pending Orders</small>
-                <strong>168</strong>
+                <strong>{statusCounts.Pending}</strong>
               </div>
             </div>
 
@@ -566,11 +598,9 @@ function Admin_Dashboard() {
         </article>
       </section>
 
-      {/* Recent Orders with product images */}
-
+      {/* RECENT ORDERS AND SELLER APPROVALS */}
       <div className="nd-bottom-grid">
-
-
+        {/* RECENT ORDERS */}
         <section className="nd-panel nd-table-panel">
           <div className="nd-panel-heading nd-table-heading">
             <div>
@@ -601,60 +631,71 @@ function Admin_Dashboard() {
               </thead>
 
               <tbody>
-                {recentOrders.map((order) => (
-                  <tr key={order.id}>
-                    <td className="nd-order-id">{order.id}</td>
+                {recentOrders.length > 0 ? (
+                  recentOrders.map((order) => {
+                    const customer = getCustomerName(order);
+                    const status = getStatus(order.orderStatus);
 
-                    <td>
-                      <div className="nd-product-cell">
-                        <img
-                          src={order.image}
-                          alt={order.product}
-                          className="nd-product-image"
-                          loading="lazy"
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
+                    return (
+                      <tr key={order._id}>
+                        <td className="nd-order-id">
+                          {getOrderId(order)}
+                        </td>
 
-                        <div className="nd-product-details">
-                          <strong>{order.product}</strong>
-                          <small>{order.items}</small>
-                        </div>
-                      </div>
+                        <td>
+                          <div className="nd-product-cell">
+                            <span className="nd-product-image">
+                              🛒
+                            </span>
+
+                            <div className="nd-product-details">
+                              <strong>{getOrderProduct(order)}</strong>
+                              <small>{getOrderItemCount(order)}</small>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td>
+                          <div className="nd-customer">
+                            <span className="nd-customer-avatar">
+                              {getInitials(customer)}
+                            </span>
+
+                            <strong>{customer}</strong>
+                          </div>
+                        </td>
+
+                        <td className="nd-amount">
+                          {formatCurrency(order.totalAmount)}
+                        </td>
+
+                        <td>
+                          <span
+                            className={`nd-order-badge ${status.toLowerCase()}`}
+                          >
+                            {status}
+                          </span>
+                        </td>
+
+                        <td className="nd-muted">
+                          {formatDate(order.createdAt)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan="6">
+                      No orders found in the database.
                     </td>
-
-                    <td>
-                      <div className="nd-customer">
-                        <span className="nd-customer-avatar">
-                          {order.initials}
-                        </span>
-                        <strong>{order.customer}</strong>
-                      </div>
-                    </td>
-
-                    <td className="nd-amount">
-                      {formatCurrency(order.amount)}
-                    </td>
-
-                    <td>
-                      <span
-                        className={`nd-order-badge ${order.status.toLowerCase()}`}
-                      >
-                        {order.status}
-                      </span>
-                    </td>
-
-                    <td className="nd-muted">{order.date}</td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
-
           </div>
         </section>
 
-        {/* Pending Shop Approvals */}
+        {/* PENDING SHOP APPROVALS */}
         <section className="nd-panel nd-table-panel nd-approvals-panel">
           <div className="nd-panel-heading nd-table-heading">
             <div>
@@ -684,49 +725,78 @@ function Admin_Dashboard() {
               </thead>
 
               <tbody>
-                {pendingShops.map((shop) => (
-                  <tr key={shop.id}>
-                    <td>
-                      <div className="nd-shop">
-                        <span className={`nd-shop-avatar ${shop.color}`}>
-                          {shop.initials}
-                        </span>
-                        <strong>{shop.name}</strong>
-                      </div>
-                    </td>
+                {pendingShops.length > 0 ? (
+                  pendingShops.map((shop, index) => {
+                    const shopName = shop.storeName || "New Store";
+                    const owner = shop.user?.name || "Store Owner";
 
-                    <td>{shop.owner}</td>
-                    <td className="nd-muted">{shop.date}</td>
+                    const initials = getInitials(shopName);
 
-                    <td>
-                      <span className="nd-shop-pending">
-                        <Clock3 size={12} />
-                        Pending
-                      </span>
-                    </td>
+                    const colors = [
+                      "shop-green",
+                      "shop-orange",
+                      "shop-yellow",
+                      "shop-blue",
+                    ];
 
-                    <td>
-                      <button
-                        type="button"
-                        className="nd-review-button"
-                        onClick={() =>
-                          navigate("/admin/shop-approvals")
-                        }
-                      >
-                        Review
-                      </button>
+                    return (
+                      <tr key={shop._id}>
+                        <td>
+                          <div className="nd-shop">
+                            <span
+                              className={`nd-shop-avatar ${colors[index % colors.length]}`}
+                            >
+                              {initials}
+                            </span>
+
+                            <strong>{shopName}</strong>
+                          </div>
+                        </td>
+
+                        <td>{owner}</td>
+
+                        <td className="nd-muted">
+                          {formatDate(shop.createdAt)}
+                        </td>
+
+                        <td>
+                          <span className="nd-shop-pending">
+                            <Clock3 size={12} />
+                            Pending
+                          </span>
+                        </td>
+
+                        <td>
+                          <button
+                            type="button"
+                            className="nd-review-button"
+                            onClick={() =>
+                              navigate("/admin/shop-approvals")
+                            }
+                          >
+                            Review
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan="5">
+                      No pending seller applications.
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
 
           <div className="nd-demo-note">
             <CheckCircle2 size={16} />
+
             <span>
-              Sample data is displayed. Live orders and seller applications
-              will appear after connecting the shared backend.
+              Showing live orders and seller applications from MongoDB.
+              Pending applications: {statistics.pendingSellers || 0}
             </span>
           </div>
         </section>

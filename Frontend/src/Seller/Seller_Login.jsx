@@ -1,11 +1,13 @@
 
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import groceryImage from "../Assets/seller_img/seller-auth-background.png.jpeg";
 import "./Seller_Login.css";
-import logo from "../Assets/logo.png"
+import logo from "../Assets/logo.png";
 
 function Seller_Login() {
+  const navigate = useNavigate();
+
   const [identity, setIdentity] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -13,18 +15,18 @@ function Seller_Login() {
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState("");
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
 
     const nextErrors = {};
     const value = identity.trim();
 
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-    const isMobile = /^[6-9]\d{9}$/.test(value);
+    const isPhone = /^[6-9]\d{9}$/.test(value);
 
     if (!value) {
       nextErrors.identity = "Email or mobile number is required.";
-    } else if (!isEmail && !isMobile) {
+    } else if (!isEmail && !isPhone) {
       nextErrors.identity = "Enter a valid email or 10-digit mobile number.";
     }
 
@@ -37,10 +39,128 @@ function Seller_Login() {
     setErrors(nextErrors);
     setMessage("");
 
-    if (Object.keys(nextErrors).length === 0) {
-      setMessage(
-        "Your form is valid. Connect the backend API to sign in securely."
+    if (Object.keys(nextErrors).length > 0) return;
+
+    try {
+      // 1. Seller Login
+      const response = await fetch(
+        "http://localhost:5000/api/auth/login",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            identity: value,
+            password,
+            role: "seller",
+          }),
+        }
       );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(data.message || "Login failed.");
+        return;
+      }
+
+      // 2. Save authentication details
+      localStorage.setItem("nearshop-token", data.token);
+      localStorage.setItem("nearshop-user", JSON.stringify(data.user));
+
+      // 3. Preserve previously registered shop information
+      let existingSellerProfile = {};
+
+      try {
+        existingSellerProfile = JSON.parse(
+          localStorage.getItem("nearshopSellerProfile") || "{}"
+        );
+      } catch (error) {
+        console.error("Seller profile storage error:", error);
+        existingSellerProfile = {};
+      }
+
+      const savedSeller = {
+        ...existingSellerProfile,
+        ownerName: data.user.name,
+        email: data.user.email,
+        phone: data.user.phone,
+      };
+
+      localStorage.setItem(
+        "nearshopSellerProfile",
+        JSON.stringify(savedSeller)
+      );
+
+      // 4. Retrieve existing seller store profile
+      const profileResponse = await fetch(
+        "http://localhost:5000/api/sellers/profile",
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${data.token}`,
+          },
+        }
+      );
+
+      // 5. No existing store profile
+      if (profileResponse.status === 404) {
+        navigate("/seller/store-setup");
+        return;
+      }
+
+      if (!profileResponse.ok) {
+        const profileError = await profileResponse.json();
+
+        setMessage(
+          profileError.message || "Unable to check your store status."
+        );
+        return;
+      }
+
+      const profileData = await profileResponse.json();
+
+      const seller =
+        profileData.seller ||
+        profileData.profile ||
+        profileData.data ||
+        profileData;
+
+      // 6. Save existing MongoDB seller profile
+      const updatedSellerProfile = {
+        ...savedSeller,
+        shopName: seller.storeName || savedSeller.shopName || "",
+        storeId: seller._id || "",
+      };
+
+      localStorage.setItem(
+        "nearshopSellerProfile",
+        JSON.stringify(updatedSellerProfile)
+      );
+
+      // 7. Check admin approval status
+      if (seller.status === "approved") {
+        setMessage("Login successful! Your store is approved.");
+        navigate("/seller/dashboard");
+
+      } else if (seller.status === "pending") {
+        setMessage("Your store is waiting for admin approval.");
+        navigate("/seller/store-setup");
+
+      } else if (seller.status === "rejected") {
+        setMessage(
+          "Your store registration was rejected. Please contact admin."
+        );
+        navigate("/seller/store-setup");
+
+      } else {
+        navigate("/seller/store-setup");
+      }
+
+    } catch (error) {
+      console.error("Seller login error:", error);
+      setMessage("Cannot connect to backend. Please check your server.");
     }
   };
 
@@ -118,7 +238,7 @@ function Seller_Login() {
 
         <section className="ns-auth-form-area">
           <div className="ns-auth-card">
-              <img src={logo} alt="Near Shop" className="navbar__logo" />
+            <img src={logo} alt="Near Shop" className="navbar__logo" />
 
             <div className="ns-auth-card-heading">
               <h2>Seller Login</h2>
@@ -136,6 +256,7 @@ function Seller_Login() {
                 <label htmlFor="seller-identity">
                   Email or Mobile Number
                 </label>
+
                 <input
                   id="seller-identity"
                   type="text"
@@ -152,6 +273,7 @@ function Seller_Login() {
                   autoComplete="username"
                   aria-invalid={Boolean(errors.identity)}
                 />
+
                 {errors.identity && (
                   <small className="ns-auth-error">
                     {errors.identity}
@@ -161,6 +283,7 @@ function Seller_Login() {
 
               <div className="ns-auth-field">
                 <label htmlFor="seller-password">Password</label>
+
                 <div className="ns-auth-password">
                   <input
                     id="seller-password"
@@ -178,6 +301,7 @@ function Seller_Login() {
                     autoComplete="current-password"
                     aria-invalid={Boolean(errors.password)}
                   />
+
                   <button
                     type="button"
                     onClick={() => setShowPassword((previous) => !previous)}
@@ -186,6 +310,7 @@ function Seller_Login() {
                     {showPassword ? "Hide" : "Show"}
                   </button>
                 </div>
+
                 {errors.password && (
                   <small className="ns-auth-error">
                     {errors.password}
@@ -220,7 +345,9 @@ function Seller_Login() {
               </button>
             </form>
 
-            <div className="ns-auth-divider"><span>OR</span></div>
+            <div className="ns-auth-divider">
+              <span>OR</span>
+            </div>
 
             <button
               type="button"
@@ -244,6 +371,7 @@ function Seller_Login() {
       <footer className="ns-auth-footer">
         <span>© {new Date().getFullYear()} NearShop</span>
         <span>Local shops, fresh choices.</span>
+
         <div>
           <span>Privacy Policy</span>
           <span className="ns-footer-separator">·</span>

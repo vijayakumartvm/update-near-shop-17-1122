@@ -23,7 +23,6 @@ export default function Product_types() {
     "frozen-foods": "frozen",
     "sweets-and-chocolates": "desserts",
   };
-
   const category = categoryData[categorySlugMap[slug] || slug];
   const [activeType, setActiveType] = useState("All");
   const [maxPrice, setMaxPrice] = useState(500);
@@ -190,28 +189,40 @@ export default function Product_types() {
 
       const dbSlug =
         typeof dbCategory === "object"
-          ? dbCategory?.slug
+          ? dbCategory?.slug || ""
           : "";
 
       const dbCategoryName =
         typeof dbCategory === "object"
-          ? dbCategory?.name
-          : "";
+          ? dbCategory?.name || ""
+          : typeof dbCategory === "string"
+            ? dbCategory
+            : "";
+      const normalizedDbCategory = normalizeName(dbCategoryName);
+      const normalizedPageCategory = normalizeName(category.title);
+      const normalizedSlug = normalizeName(slug);
 
       return (
-        normalizeName(dbSlug) === normalizeName(slug) ||
-        normalizeName(dbCategoryName) === normalizeName(category.title) ||
-        normalizeName(dbCategoryName) === normalizeName(slug)
+        normalizedDbCategory === normalizedPageCategory ||
+        normalizedDbCategory === normalizedSlug ||
+        normalizedDbCategory.includes(normalizedPageCategory) ||
+        normalizeName(dbSlug) === normalizedSlug
       );
     });
 
     // Match each MongoDB product with its local image
     const mappedProducts = categoryProducts.map((product) => {
 
-      const localProduct = category.products.find(
-        (item) =>
-          normalizeName(item.name) === normalizeName(product.name)
-      );
+      const localProduct = category.products.find((item) => {
+        const localName = normalizeName(item.name);
+        const dbName = normalizeName(product.name);
+
+        return (
+          localName === dbName ||
+          localName.includes(dbName) ||
+          dbName.includes(localName)
+        );
+      });
 
       const matchedType = category.types.find((type) => {
         const normalizeType = (value = "") =>
@@ -228,12 +239,21 @@ export default function Product_types() {
       return {
         id: product._id,
         name: product.name,
-       type: matchedType || localProduct?.type || "Other",
+        type: matchedType || localProduct?.type || "Other",
+
         image: product.images?.[0]
-          ? product.images[0].startsWith("http")
+          ? (
+            product.images[0].startsWith("data:image/") ||
+            product.images[0].startsWith("http://") ||
+            product.images[0].startsWith("https://")
+          )
             ? product.images[0]
-            : `http://localhost:5000${product.images[0]}`
+            : `http://localhost:5000${product.images[0].startsWith("/")
+              ? ""
+              : "/"
+            }${product.images[0]}`
           : localProduct?.image || "",
+
         price: Number(product.price) || 0,
         oldPrice: Number(product.originalPrice || product.price),
         rating: Number(product.rating?.average || 0),

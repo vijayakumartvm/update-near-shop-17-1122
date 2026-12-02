@@ -17,8 +17,6 @@ import {
 
 import "./Admin_Categories.css";
 
-
-
 import vegetablesImage from "../assets/images/categories/fresh-vegetables.jpg";
 import fruitsImage from "../assets/images/categories/fresh-fruits.jpg";
 import dairyImage from "../assets/images/categories/dairy-eggs.jpg";
@@ -30,14 +28,13 @@ const API_URL = "http://localhost:5000/api";
 const BACKEND_URL = "http://localhost:5000";
 
 const imageOptions = [
-  { label: "Fresh Vegetables", value: vegetablesImage, emoji: "🥦" },
-  { label: "Fresh Fruits", value: fruitsImage, emoji: "🍎" },
-  { label: "Dairy & Eggs", value: dairyImage, emoji: "🥛" },
-  { label: "Rice & Grains", value: grainsImage, emoji: "🌾" },
-  { label: "Snacks", value: snacksImage, emoji: "🍪" },
-  { label: "Beverages", value: beveragesImage, emoji: "🥤" },
+  { label: "Fresh Vegetables", value: vegetablesImage, emoji: "🥦", color: "#e9f8ec" },
+  { label: "Fresh Fruits", value: fruitsImage, emoji: "🍎", color: "#fff0e9" },
+  { label: "Dairy & Eggs", value: dairyImage, emoji: "🥛", color: "#e9f3ff" },
+  { label: "Rice & Grains", value: grainsImage, emoji: "🌾", color: "#fff7df" },
+  { label: "Snacks", value: snacksImage, emoji: "🍪", color: "#f7eaff" },
+  { label: "Beverages", value: beveragesImage, emoji: "🥤", color: "#e5f8f7" },
 ];
-
 
 const emptyForm = {
   name: "",
@@ -49,56 +46,34 @@ const emptyForm = {
   status: "Active",
 };
 
-function createSlug(value) {
+function createSlug(value = "") {
   return value
     .toLowerCase()
     .trim()
+    .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 }
 
-function getSavedCategories() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+function getImageUrl(image) {
+  if (!image) return vegetablesImage;
 
-    if (!saved) {
-      return defaultCategories;
-    }
-
-    const parsed = JSON.parse(saved);
-
-    if (!Array.isArray(parsed)) {
-      return defaultCategories;
-    }
-
-    return parsed.map((category) => {
-      const matchingDefault = defaultCategories.find(
-        (item) => item.id === category.id
-      );
-
-      // Replace old remote-image URLs with the downloaded local photos.
-      const existingImage = imageOptions.some(
-        (item) => item.value === category.image
-      );
-
-      return {
-        ...matchingDefault,
-        ...category,
-        image: existingImage
-          ? category.image
-          : matchingDefault?.image || vegetablesImage,
-      };
-    });
-  } catch (error) {
-    console.error("Could not load saved categories:", error);
-    return defaultCategories;
+  if (
+    image.startsWith("http://") ||
+    image.startsWith("https://") ||
+    image.startsWith("data:")
+  ) {
+    return image;
   }
+
+  return `${BACKEND_URL}${image.startsWith("/") ? "" : "/"}${image}`;
 }
 
 export default function Admin_Categories() {
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
@@ -106,57 +81,63 @@ export default function Admin_Categories() {
 
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // LOAD REAL CATEGORIES FROM MONGODB
+  async function fetchCategories() {
+    try {
+      setLoading(true);
+
+      const token = localStorage.getItem("nearshopAdminToken");
+
+      if (!token) {
+        throw new Error("Admin login expired. Please login again.");
+      }
+
+      const response = await fetch(`${API_URL}/categories/admin/all`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load categories.");
+      }
+
+      const categoryList = (data.categories || []).map((category) => ({
+        ...category,
+        id: category._id,
+        slug: category.slug || "",
+        status: category.isActive ? "Active" : "Inactive",
+        image: getImageUrl(category.image),
+        products: Number(category.products || 0),
+        color: "#e9f8ec",
+      }));
+
+      setCategories(categoryList);
+      setFormError("");
+    } catch (error) {
+      console.error("Category loading error:", error);
+      setFormError(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const token = localStorage.getItem("nearshopAdminToken");
-
-        const response = await fetch(
-          `${API_URL}/categories/admin/all`,
-          {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || "Failed to load categories");
-        }
-
-        const categoryList = (data.categories || []).map((category) => ({
-          ...category,
-          id: category._id,
-          status: category.isActive ? "Active" : "Inactive",
-          image: category.image
-            ? `${BACKEND_URL}${category.image}`
-            : "",
-          products: 0,
-          color: "#e9f8ec",
-        }));
-
-        setCategories(categoryList);
-      } catch (error) {
-        console.error("Category loading error:", error);
-        setFormError(error.message);
-      }
-    };
-
     fetchCategories();
   }, []);
-
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return categories.filter((category) => {
       const matchesSearch =
-        category.name.toLowerCase().includes(query) ||
-        category.slug.toLowerCase().includes(query) ||
+        (category.name || "").toLowerCase().includes(query) ||
+        (category.slug || "").toLowerCase().includes(query) ||
         (category.description || "").toLowerCase().includes(query);
 
       const matchesStatus =
@@ -192,29 +173,27 @@ export default function Admin_Categories() {
     setEditingId(category.id);
 
     setForm({
-      name: category.name,
-      slug: category.slug,
+      name: category.name || "",
+      slug: category.slug || "",
       description: category.description || "",
       icon: category.icon || "🛒",
-      image: category.image || vegetablesImage,
+      image: vegetablesImage,
       color: category.color || "#e9f8ec",
       status: category.status || "Active",
     });
 
+    setImageFile(null);
+    setImagePreview(category.image || "");
     setFormError("");
     setModalOpen(true);
   }
 
   function closeModal() {
-
-    setImageFile(null);
-    setImagePreview("");
     setModalOpen(false);
     setEditingId(null);
     setForm({ ...emptyForm });
     setImageFile(null);
-    setImagePreview(category.image || "");
-
+    setImagePreview("");
     setFormError("");
   }
 
@@ -235,42 +214,14 @@ export default function Admin_Categories() {
       ...previous,
       image: value,
       icon: selectedImage?.emoji || previous.icon,
-      color:
-        selectedImage?.label === "Fresh Vegetables"
-          ? "#e9f8ec"
-          : selectedImage?.label === "Fresh Fruits"
-            ? "#fff0e9"
-            : selectedImage?.label === "Dairy & Eggs"
-              ? "#e9f3ff"
-              : selectedImage?.label === "Rice & Grains"
-                ? "#fff7df"
-                : selectedImage?.label === "Snacks"
-                  ? "#f7eaff"
-                  : selectedImage?.label === "Beverages"
-                    ? "#e5f8f7"
-                    : previous.color,
+      color: selectedImage?.color || previous.color,
     }));
-  }
-  function handleFileChange(event) {
-    const file = event.target.files?.[0];
 
-    if (!file) return;
-
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-
-    if (!allowedTypes.includes(file.type)) {
-      setFormError("Please select a JPG, PNG or WEBP image.");
-      return;
+    // This selection is a preview. Upload a file to save an image
+    // that the backend can serve.
+    if (!imageFile) {
+      setImagePreview(value);
     }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setFormError("Image size must be less than 5 MB.");
-      return;
-    }
-
-    setFormError("");
-    setImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
   }
 
   function handleFileChange(event) {
@@ -282,16 +233,23 @@ export default function Admin_Categories() {
 
     if (!allowedTypes.includes(file.type)) {
       setFormError("Please select a JPG, PNG or WEBP image.");
+      event.target.value = "";
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
       setFormError("Image size must be less than 5 MB.");
+      event.target.value = "";
       return;
     }
 
     setFormError("");
     setImageFile(file);
+
+    if (imagePreview.startsWith("blob:")) {
+      URL.revokeObjectURL(imagePreview);
+    }
+
     setImagePreview(URL.createObjectURL(file));
   }
 
@@ -314,6 +272,11 @@ export default function Admin_Categories() {
         return;
       }
 
+      if (!editingId && !imageFile) {
+        setFormError("Please upload a category photo.");
+        return;
+      }
+
       const token = localStorage.getItem("nearshopAdminToken");
 
       if (!token) {
@@ -322,7 +285,6 @@ export default function Admin_Categories() {
       }
 
       const isEditing = editingId !== null;
-
       const formData = new FormData();
 
       formData.append("name", name);
@@ -347,38 +309,11 @@ export default function Admin_Categories() {
           body: formData,
         }
       );
+
       const data = await response.json();
 
       if (!response.ok) {
         throw new Error(data.message || "Unable to save category.");
-      }
-
-      const savedCategory = data.category;
-
-      const updatedCategory = {
-        ...savedCategory,
-        id: savedCategory._id,
-        status: savedCategory.isActive ? "Active" : "Inactive",
-        image: savedCategory.image
-          ? `${BACKEND_URL}${savedCategory.image}`
-          : vegetablesImage,
-        products: 0,
-        color: form.color,
-      };
-
-      setImageFile(null);
-      setImagePreview("");
-      if (isEditing) {
-        setCategories((previous) =>
-          previous.map((item) =>
-            item.id === editingId ? updatedCategory : item
-          )
-        );
-      } else {
-        setCategories((previous) => [
-          updatedCategory,
-          ...previous,
-        ]);
       }
 
       alert(
@@ -388,21 +323,24 @@ export default function Admin_Categories() {
       );
 
       closeModal();
+      await fetchCategories();
     } catch (error) {
       console.error("Category save error:", error);
       setFormError(error.message);
     }
   }
 
-  const toggleStatus = async (id) => {
+  async function toggleStatus(id) {
     try {
       const category = categories.find((item) => item.id === id);
-
       if (!category) return;
 
       const newStatus = category.status !== "Active";
-
       const token = localStorage.getItem("nearshopAdminToken");
+
+      if (!token) {
+        throw new Error("Admin login expired. Please login again.");
+      }
 
       const response = await fetch(`${API_URL}/categories/${id}`, {
         method: "PUT",
@@ -418,16 +356,16 @@ export default function Admin_Categories() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to update category");
+        throw new Error(data.message || "Unable to update category.");
       }
 
       setCategories((previous) =>
         previous.map((item) =>
           item.id === id
             ? {
-              ...item,
-              status: newStatus ? "Active" : "Inactive",
-            }
+                ...item,
+                status: newStatus ? "Active" : "Inactive",
+              }
             : item
         )
       );
@@ -439,12 +377,13 @@ export default function Admin_Categories() {
       );
     } catch (error) {
       console.error("Category status error:", error);
-      setFormError(error.message);
+      alert(error.message);
     }
-  };
+  }
+
   async function deleteCategory(category) {
     const confirmed = window.confirm(
-      `Are you sure you want to delete "${category.name}"?`
+      `Are you sure you want to deactivate "${category.name}"?`
     );
 
     if (!confirmed) return;
@@ -469,30 +408,23 @@ export default function Admin_Categories() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to delete category.");
+        throw new Error(data.message || "Unable to deactivate category.");
       }
 
+      // Backend performs soft deletion, so keep the category visible.
       setCategories((previous) =>
-        previous.filter((item) => item.id !== category.id)
+        previous.map((item) =>
+          item.id === category.id
+            ? { ...item, status: "Inactive" }
+            : item
+        )
       );
 
-      alert("Category deleted successfully!");
+      alert(data.message || "Category deactivated successfully!");
     } catch (error) {
       console.error("Category delete error:", error);
-      setFormError(error.message);
+      alert(error.message);
     }
-  }
-
-  function resetDemo() {
-    const confirmed = window.confirm(
-      "Reset categories to the original six demo categories?"
-    );
-
-    if (!confirmed) return;
-
-    setCategories(defaultCategories);
-    setSearch("");
-    setStatusFilter("All");
   }
 
   return (
@@ -509,11 +441,12 @@ export default function Admin_Categories() {
         <div className="acat-heading-actions">
           <button
             className="acat-reset-btn"
-            onClick={resetDemo}
+            onClick={fetchCategories}
             type="button"
+            disabled={loading}
           >
             <RefreshCw size={16} />
-            Reset demo
+            {loading ? "Refreshing..." : "Refresh"}
           </button>
 
           <button
@@ -566,9 +499,9 @@ export default function Admin_Categories() {
             <Package size={21} />
           </div>
           <div>
-            <p>Products in demo</p>
+            <p>Total products</p>
             <h2>{productCount}</h2>
-            <span>Across listed categories</span>
+            <span>Across all categories</span>
           </div>
         </div>
       </div>
@@ -609,6 +542,12 @@ export default function Admin_Categories() {
           </select>
         </div>
 
+        {formError && !modalOpen && (
+          <p className="acat-form-error" role="alert">
+            {formError}
+          </p>
+        )}
+
         <div className="acat-category-grid">
           {filteredCategories.map((category) => (
             <article className="acat-category-card" key={category.id}>
@@ -632,10 +571,11 @@ export default function Admin_Categories() {
                 </div>
 
                 <span
-                  className={`acat-status ${category.status === "Active"
-                    ? "acat-status-active"
-                    : "acat-status-inactive"
-                    }`}
+                  className={`acat-status ${
+                    category.status === "Active"
+                      ? "acat-status-active"
+                      : "acat-status-inactive"
+                  }`}
                 >
                   <span className="acat-status-dot" />
                   {category.status}
@@ -685,8 +625,8 @@ export default function Admin_Categories() {
                   className="acat-delete-btn"
                   type="button"
                   onClick={() => deleteCategory(category)}
-                  title="Delete category"
-                  aria-label={`Delete ${category.name}`}
+                  title="Deactivate category"
+                  aria-label={`Deactivate ${category.name}`}
                 >
                   <Trash2 size={16} />
                 </button>
@@ -747,15 +687,13 @@ export default function Admin_Categories() {
             </div>
 
             <form className="acat-form" onSubmit={handleSubmit}>
-            
-
               <label className="acat-field">
                 <span>Category name *</span>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(event) => handleNameChange(event.target.value)}
-                  placeholder="Example: Round Bun"
+                  placeholder="Example: Fresh Vegetables"
                   maxLength={60}
                   required
                 />
@@ -771,21 +709,19 @@ export default function Admin_Categories() {
                       slug: createSlug(event.target.value),
                     }))
                   }
-                  placeholder="organic-groceries"
+                  placeholder="fresh-vegetables"
                   required
                 />
                 <small>Use a unique URL-friendly category name.</small>
               </label>
 
-                <label className="acat-field">
-                <span>Upload category photo *</span>
-
+              <label className="acat-field">
+                <span>Upload category photo {!editingId && "*"}</span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleFileChange}
                 />
-
                 <small>JPG, PNG or WEBP. Maximum size: 5 MB.</small>
               </label>
 
@@ -806,11 +742,10 @@ export default function Admin_Categories() {
               </label>
 
               <label className="acat-field">
-                <span>Choose category photo *</span>
+                <span>Choose preview image</span>
                 <select
                   value={form.image}
                   onChange={(event) => handleImageChange(event.target.value)}
-                  required
                 >
                   {imageOptions.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -818,6 +753,9 @@ export default function Admin_Categories() {
                     </option>
                   ))}
                 </select>
+                <small>
+                  To save a new category image, upload the actual image file above.
+                </small>
               </label>
 
               <div className="acat-image-preview">

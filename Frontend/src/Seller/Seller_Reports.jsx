@@ -1,61 +1,9 @@
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import "./Seller_Reports.css";
 
-const PRODUCT_KEY = "nearshopSellerProducts";
-const ORDER_KEY = "nearshopSellerOrders";
-
-const demoOrders = [
-  {
-    id: "NS12345",
-    customer: "Priya Sharma",
-    date: "2026-10-19T09:00:00",
-    status: "Delivered",
-    total: 480,
-    items: [{ name: "Fresh Tomatoes", quantity: 2, price: 40 }],
-  },
-  {
-    id: "NS12346",
-    customer: "Rohit Verma",
-    date: "2026-10-19T10:00:00",
-    status: "Processing",
-    total: 650,
-    items: [{ name: "Fresh Milk", quantity: 3, price: 60 }],
-  },
-  {
-    id: "NS12347",
-    customer: "Anita Patel",
-    date: "2026-10-18T11:00:00",
-    status: "Delivered",
-    total: 360,
-    items: [{ name: "Bananas", quantity: 2, price: 50 }],
-  },
-  {
-    id: "NS12348",
-    customer: "Suresh Kumar",
-    date: "2026-10-17T12:00:00",
-    status: "Delivered",
-    total: 750,
-    items: [{ name: "Cooking Oil", quantity: 2, price: 140 }],
-  },
-  {
-    id: "NS12349",
-    customer: "Neha Singh",
-    date: "2026-10-16T14:00:00",
-    status: "Pending",
-    total: 420,
-    items: [{ name: "Fresh Milk", quantity: 4, price: 60 }],
-  },
-];
-
-const demoProducts = [
-  { id: "NSP001", name: "Fresh Tomatoes", price: 40, sold: 124 },
-  { id: "NSP002", name: "Bananas", price: 50, sold: 98 },
-  { id: "NSP003", name: "Fresh Milk", price: 60, sold: 87 },
-  { id: "NSP004", name: "Brown Bread", price: 45, sold: 72 },
-  { id: "NSP005", name: "Cooking Oil", price: 140, sold: 56 },
-];
+const API_URL = "http://localhost:5000/api";
 
 const reportPeriods = [
   { label: "Last 7 Days", days: 7 },
@@ -63,34 +11,8 @@ const reportPeriods = [
   { label: "Last 90 Days", days: 90 },
 ];
 
-function readList(key, fallback) {
-  try {
-    const saved = localStorage.getItem(key);
-
-    if (saved === null) return fallback;
-
-    const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : fallback;
-  } catch (error) {
-    console.error(`Unable to read ${key}:`, error);
-    return fallback;
-  }
-}
-
-function getOrderId(order) {
-  return String(order.id || order.orderId || "—");
-}
-
-function getOrderTotal(order) {
-  if (Number.isFinite(Number(order.total))) {
-    return Number(order.total);
-  }
-
-  return (Array.isArray(order.items) ? order.items : []).reduce(
-    (sum, item) =>
-      sum + Number(item.price || 0) * Number(item.quantity || 0),
-    0
-  );
+function getToken() {
+  return localStorage.getItem("nearshop-token");
 }
 
 function formatMoney(value) {
@@ -118,30 +40,155 @@ function getOrderDate(order) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+function getOrderId(order) {
+  return String(order.id || order.orderId || order._id || "—");
+}
+
+function getItemStatus(item) {
+  return String(
+    item.status || item.orderStatus || item.itemStatus || "Pending"
+  ).toLowerCase();
+}
+
+function getItemTotal(item) {
+  if (item.itemTotal !== undefined && item.itemTotal !== null) {
+    return Number(item.itemTotal) || 0;
+  }
+
+  return (
+    Number(item.price || item.product?.price || 0) *
+    Number(item.quantity || 0)
+  );
+}
+
+function getOrderTotal(order) {
+  return Number(order.total || 0);
+}
+
+function getDeliveredRevenue(order) {
+  return Number(order.deliveredRevenue || 0);
+}
+
+function getCustomerName(order) {
+  if (typeof order.customer === "string") return order.customer;
+
+  return (
+    order.customer?.name ||
+    order.customer?.fullName ||
+    order.user?.name ||
+    order.user?.fullName ||
+    order.shippingAddress?.name ||
+    "Customer"
+  );
+}
+
+function getProductName(item) {
+  if (typeof item.product === "string") {
+    return item.productName || item.name || "Product";
+  }
+
+  return (
+    item.product?.name ||
+    item.productName ||
+    item.name ||
+    "Product"
+  );
+}
+
+function getProductId(item) {
+  if (typeof item.product === "string") return item.product;
+
+  return item.product?._id || item.productId || item._id || "";
+}
+
+function normalizeOrders(rawOrders) {
+  if (!Array.isArray(rawOrders)) return [];
+
+  return rawOrders.map((order) => {
+    const items = Array.isArray(order.items) ? order.items : [];
+
+    const sellerTotal = items.reduce(
+      (sum, item) => sum + getItemTotal(item),
+      0
+    );
+
+    const deliveredItems = items.filter(
+      (item) => getItemStatus(item) === "delivered"
+    );
+
+    const deliveredRevenue = deliveredItems.reduce(
+      (sum, item) => sum + getItemTotal(item),
+      0
+    );
+
+    const statuses = items.map((item) => getItemStatus(item));
+
+    let status = "Pending";
+
+    if (statuses.length && statuses.every((value) => value === "delivered")) {
+      status = "Delivered";
+    } else if (statuses.length && statuses.every((value) => value === "cancelled")) {
+      status = "Cancelled";
+    } else if (statuses.includes("shipped")) {
+      status = "Shipped";
+    } else if (statuses.includes("packed")) {
+      status = "Packed";
+    } else if (statuses.includes("processing")) {
+      status = "Processing";
+    } else if (statuses.includes("accepted")) {
+      status = "Accepted";
+    } else if (statuses.includes("delivered")) {
+      status = "Partially Delivered";
+    }
+
+    return {
+      ...order,
+      id: getOrderId(order),
+      customer: getCustomerName(order),
+      date: order.createdAt || order.date,
+      items,
+      total: sellerTotal,
+      deliveredRevenue,
+      status,
+    };
+  });
+}
+
+async function fetchSellerData(endpoint, token) {
+  const response = await fetch(`${API_URL}${endpoint}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || `Unable to load ${endpoint}`);
+  }
+
+  return data;
+}
+
 function SalesChart({ orders, days }) {
   const buckets = useMemo(() => {
     const now = new Date();
     const start = new Date(now);
+
     start.setDate(now.getDate() - days + 1);
     start.setHours(0, 0, 0, 0);
 
     const bucketCount = 7;
     const bucketWidth = (days * 24 * 60 * 60 * 1000) / bucketCount;
 
-    const result = Array.from({ length: bucketCount }, (_, index) => {
-      const bucketStart = new Date(
-        start.getTime() + index * bucketWidth
-      );
-
-      return {
-        start: bucketStart,
-        revenue: 0,
-      };
-    });
+    const result = Array.from({ length: bucketCount }, (_, index) => ({
+      start: new Date(start.getTime() + index * bucketWidth),
+      revenue: 0,
+    }));
 
     orders.forEach((order) => {
-      if (order.status !== "Delivered") return;
-
       const date = getOrderDate(order);
 
       if (!date || date < start || date > now) return;
@@ -151,7 +198,7 @@ function SalesChart({ orders, days }) {
         Math.floor((date.getTime() - start.getTime()) / bucketWidth)
       );
 
-      result[index].revenue += getOrderTotal(order);
+      result[index].revenue += getDeliveredRevenue(order);
     });
 
     return result;
@@ -249,25 +296,64 @@ function SalesChart({ orders, days }) {
 }
 
 export default function Seller_Reports() {
-  const [orders, setOrders] = useState(() =>
-    readList(ORDER_KEY, demoOrders)
-  );
-
-  const [products] = useState(() =>
-    readList(PRODUCT_KEY, demoProducts)
-  );
-
+  const [orders, setOrders] = useState([]);
+  const [products, setProducts] = useState([]);
   const [period, setPeriod] = useState("Last 7 Days");
   const [search, setSearch] = useState("");
   const [showAccount, setShowAccount] = useState(false);
   const [notice, setNotice] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const days =
     reportPeriods.find((item) => item.label === period)?.days || 7;
 
+  const loadReports = useCallback(async () => {
+    const token = getToken();
+
+    if (!token) {
+      setError("Your seller session has expired. Please log in again.");
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+
+      const [ordersData, productsData] = await Promise.all([
+        fetchSellerData("/seller-orders", token),
+        fetchSellerData("/products/my-products", token),
+      ]);
+
+      const rawOrders =
+        ordersData.orders ||
+        ordersData.data?.orders ||
+        (Array.isArray(ordersData) ? ordersData : []);
+
+      const rawProducts =
+        productsData.products ||
+        productsData.data?.products ||
+        (Array.isArray(productsData) ? productsData : []);
+
+      setOrders(normalizeOrders(rawOrders));
+      setProducts(rawProducts);
+    } catch (err) {
+      console.error("Seller reports error:", err);
+      setError(err.message || "Unable to load seller reports.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+
   const rangeOrders = useMemo(() => {
     const now = new Date();
     const start = new Date(now);
+
     start.setDate(now.getDate() - days + 1);
     start.setHours(0, 0, 0, 0);
 
@@ -278,11 +364,11 @@ export default function Seller_Reports() {
   }, [orders, days]);
 
   const deliveredOrders = rangeOrders.filter(
-    (order) => order.status === "Delivered"
+    (order) => order.deliveredRevenue > 0
   );
 
   const revenue = deliveredOrders.reduce(
-    (sum, order) => sum + getOrderTotal(order),
+    (sum, order) => sum + getDeliveredRevenue(order),
     0
   );
 
@@ -291,19 +377,57 @@ export default function Seller_Reports() {
     : 0;
 
   const pendingOrders = rangeOrders.filter((order) =>
-    ["Pending", "Processing", "Packed", "Shipped"].includes(order.status)
+    ["Pending", "Accepted", "Processing", "Packed", "Shipped"].includes(
+      order.status
+    )
   ).length;
 
   const topProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const salesMap = new Map();
 
-    return [...products]
-      .filter((product) =>
-        String(product.name || "").toLowerCase().includes(query)
-      )
-      .sort((a, b) => Number(b.sold || 0) - Number(a.sold || 0))
+    orders.forEach((order) => {
+      (order.items || []).forEach((item) => {
+        if (getItemStatus(item) !== "delivered") return;
+
+        const productId = getProductId(item);
+        const productName = getProductName(item);
+        const key = productId || productName.toLowerCase();
+
+        const current = salesMap.get(key) || {
+          sold: 0,
+          revenue: 0,
+          name: productName,
+        };
+
+        current.sold += Number(item.quantity || 0);
+        current.revenue += getItemTotal(item);
+        salesMap.set(key, current);
+      });
+    });
+
+    return products
+      .map((product) => {
+        const id = String(product._id || product.id || "");
+        const name = product.name || "Unnamed Product";
+
+        const sales =
+          salesMap.get(id) ||
+          salesMap.get(name.toLowerCase()) ||
+          { sold: 0, revenue: 0 };
+
+        return {
+          ...product,
+          id,
+          name,
+          sold: sales.sold,
+          salesRevenue: sales.revenue,
+        };
+      })
+      .filter((product) => product.name.toLowerCase().includes(query))
+      .sort((a, b) => Number(b.sold) - Number(a.sold))
       .slice(0, 5);
-  }, [products, search]);
+  }, [products, orders, search]);
 
   const recentOrders = useMemo(() => {
     return [...rangeOrders]
@@ -312,18 +436,17 @@ export default function Seller_Reports() {
           .toLowerCase()
           .includes(search.trim().toLowerCase())
       )
-      .sort((a, b) => {
-        return (
+      .sort(
+        (a, b) =>
           (getOrderDate(b)?.getTime() || 0) -
           (getOrderDate(a)?.getTime() || 0)
-        );
-      })
+      )
       .slice(0, 8);
   }, [rangeOrders, search]);
 
   function refreshReports() {
-    setOrders(readList(ORDER_KEY, demoOrders));
-    setNotice("Reports refreshed from browser storage.");
+    loadReports();
+    setNotice("Reports refreshed from your seller account.");
   }
 
   function exportReport() {
@@ -331,7 +454,8 @@ export default function Seller_Reports() {
       "Order ID",
       "Customer",
       "Date",
-      "Order Total",
+      "Seller Order Total",
+      "Delivered Revenue",
       "Status",
     ];
 
@@ -340,6 +464,7 @@ export default function Seller_Reports() {
       order.customer || "",
       formatDate(order.date || order.createdAt),
       getOrderTotal(order),
+      getDeliveredRevenue(order),
       order.status || "",
     ]);
 
@@ -357,9 +482,13 @@ export default function Seller_Reports() {
 
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
+
     anchor.href = url;
     anchor.download = "nearshop-sales-report.csv";
+    document.body.appendChild(anchor);
     anchor.click();
+    anchor.remove();
+
     URL.revokeObjectURL(url);
   }
 
@@ -483,6 +612,7 @@ export default function Seller_Reports() {
                 type="button"
                 className="nsr-primary-button"
                 onClick={exportReport}
+                disabled={loading}
               >
                 ↓ Export CSV
               </button>
@@ -502,252 +632,271 @@ export default function Seller_Reports() {
             </div>
           )}
 
+          {error && (
+            <div className="nsr-notice" role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={loadReports}>
+                Retry
+              </button>
+            </div>
+          )}
+
           <div className="nsr-refresh-row">
             <span>
               Reporting period: <strong>{period}</strong>. Revenue counts
-              delivered orders only.
+              delivered seller items only.
             </span>
-            <button type="button" onClick={refreshReports}>
-              ↻ Refresh Reports
+            <button type="button" onClick={refreshReports} disabled={loading}>
+              ↻ {loading ? "Loading..." : "Refresh Reports"}
             </button>
           </div>
 
-          <section className="nsr-stats">
-            <article className="nsr-stat-card">
-              <span className="nsr-stat-icon green">₹</span>
-              <div>
-                <small>Delivered Revenue</small>
-                <strong>{formatMoney(revenue)}</strong>
-                <span>For the selected period</span>
-              </div>
-            </article>
+          {loading ? (
+            <div className="nsr-empty">Loading your seller reports...</div>
+          ) : (
+            <>
+              <section className="nsr-stats">
+                <article className="nsr-stat-card">
+                  <span className="nsr-stat-icon green">₹</span>
+                  <div>
+                    <small>Delivered Revenue</small>
+                    <strong>{formatMoney(revenue)}</strong>
+                    <span>For the selected period</span>
+                  </div>
+                </article>
 
-            <article className="nsr-stat-card">
-              <span className="nsr-stat-icon blue">▣</span>
-              <div>
-                <small>Total Orders</small>
-                <strong>{rangeOrders.length}</strong>
-                <span>Orders in this period</span>
-              </div>
-            </article>
+                <article className="nsr-stat-card">
+                  <span className="nsr-stat-icon blue">▣</span>
+                  <div>
+                    <small>Total Orders</small>
+                    <strong>{rangeOrders.length}</strong>
+                    <span>Orders in this period</span>
+                  </div>
+                </article>
 
-            <article className="nsr-stat-card">
-              <span className="nsr-stat-icon purple">↗</span>
-              <div>
-                <small>Average Order Value</small>
-                <strong>{formatMoney(averageOrderValue)}</strong>
-                <span>Delivered orders only</span>
-              </div>
-            </article>
+                <article className="nsr-stat-card">
+                  <span className="nsr-stat-icon purple">↗</span>
+                  <div>
+                    <small>Average Order Value</small>
+                    <strong>{formatMoney(averageOrderValue)}</strong>
+                    <span>Orders with delivered items</span>
+                  </div>
+                </article>
 
-            <article className="nsr-stat-card">
-              <span className="nsr-stat-icon orange">◷</span>
-              <div>
-                <small>Open Orders</small>
-                <strong>{pendingOrders}</strong>
-                <span>Awaiting completion</span>
-              </div>
-            </article>
-          </section>
+                <article className="nsr-stat-card">
+                  <span className="nsr-stat-icon orange">◷</span>
+                  <div>
+                    <small>Open Orders</small>
+                    <strong>{pendingOrders}</strong>
+                    <span>Awaiting completion</span>
+                  </div>
+                </article>
+              </section>
 
-          <section className="nsr-main-grid">
-            <article className="nsr-panel nsr-sales-panel">
-              <div className="nsr-panel-heading">
-                <div>
-                  <h2>Revenue Overview</h2>
-                  <p>Delivered sales over the selected period</p>
-                </div>
-                <span className="nsr-period-badge">{period}</span>
-              </div>
-
-              <SalesChart orders={orders} days={days} />
-            </article>
-
-            <article className="nsr-panel nsr-performance-panel">
-              <div className="nsr-panel-heading">
-                <div>
-                  <h2>Order Performance</h2>
-                  <p>Summary for the selected period</p>
-                </div>
-              </div>
-
-              {[
-                {
-                  label: "Delivered",
-                  count: deliveredOrders.length,
-                  className: "delivered",
-                },
-                {
-                  label: "Processing",
-                  count: rangeOrders.filter(
-                    (order) => order.status === "Processing"
-                  ).length,
-                  className: "processing",
-                },
-                {
-                  label: "Packed",
-                  count: rangeOrders.filter(
-                    (order) => order.status === "Packed"
-                  ).length,
-                  className: "packed",
-                },
-                {
-                  label: "Shipped",
-                  count: rangeOrders.filter(
-                    (order) => order.status === "Shipped"
-                  ).length,
-                  className: "shipped",
-                },
-                {
-                  label: "Cancelled",
-                  count: rangeOrders.filter(
-                    (order) => order.status === "Cancelled"
-                  ).length,
-                  className: "cancelled",
-                },
-              ].map((item) => {
-                const percentage = rangeOrders.length
-                  ? (item.count / rangeOrders.length) * 100
-                  : 0;
-
-                return (
-                  <div className="nsr-performance-row" key={item.label}>
-                    <div className="nsr-performance-label">
-                      <span className={`nsr-dot ${item.className}`} />
-                      <span>{item.label}</span>
-                      <strong>{item.count}</strong>
+              <section className="nsr-main-grid">
+                <article className="nsr-panel nsr-sales-panel">
+                  <div className="nsr-panel-heading">
+                    <div>
+                      <h2>Revenue Overview</h2>
+                      <p>Delivered sales over the selected period</p>
                     </div>
+                    <span className="nsr-period-badge">{period}</span>
+                  </div>
 
-                    <div className="nsr-progress-track">
+                  <SalesChart orders={rangeOrders} days={days} />
+                </article>
+
+                <article className="nsr-panel nsr-performance-panel">
+                  <div className="nsr-panel-heading">
+                    <div>
+                      <h2>Order Performance</h2>
+                      <p>Summary for the selected period</p>
+                    </div>
+                  </div>
+
+                  {[
+                    {
+                      label: "Delivered",
+                      count: rangeOrders.filter(
+                        (order) => order.status === "Delivered"
+                      ).length,
+                      className: "delivered",
+                    },
+                    {
+                      label: "Processing",
+                      count: rangeOrders.filter(
+                        (order) => order.status === "Processing"
+                      ).length,
+                      className: "processing",
+                    },
+                    {
+                      label: "Packed",
+                      count: rangeOrders.filter(
+                        (order) => order.status === "Packed"
+                      ).length,
+                      className: "packed",
+                    },
+                    {
+                      label: "Shipped",
+                      count: rangeOrders.filter(
+                        (order) => order.status === "Shipped"
+                      ).length,
+                      className: "shipped",
+                    },
+                    {
+                      label: "Cancelled",
+                      count: rangeOrders.filter(
+                        (order) => order.status === "Cancelled"
+                      ).length,
+                      className: "cancelled",
+                    },
+                  ].map((item) => {
+                    const percentage = rangeOrders.length
+                      ? (item.count / rangeOrders.length) * 100
+                      : 0;
+
+                    return (
+                      <div className="nsr-performance-row" key={item.label}>
+                        <div className="nsr-performance-label">
+                          <span className={`nsr-dot ${item.className}`} />
+                          <span>{item.label}</span>
+                          <strong>{item.count}</strong>
+                        </div>
+
+                        <div className="nsr-progress-track">
+                          <div
+                            className={`nsr-progress-fill ${item.className}`}
+                            style={{ width: `${percentage}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <div className="nsr-performance-footer">
+                    Total orders: <strong>{rangeOrders.length}</strong>
+                  </div>
+                </article>
+              </section>
+
+              <section className="nsr-panel nsr-products-panel">
+                <div className="nsr-panel-heading nsr-products-heading">
+                  <div>
+                    <h2>Top Selling Products</h2>
+                    <p>Ranked by delivered quantity from your seller orders</p>
+                  </div>
+
+                  <Link to="/seller/products" className="nsr-view-all">
+                    Manage Products →
+                  </Link>
+                </div>
+
+                <div className="nsr-search-row">
+                  <input
+                    type="search"
+                    placeholder="Search top-selling products..."
+                    aria-label="Search top-selling products"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </div>
+
+                {topProducts.length ? (
+                  <div className="nsr-products-list">
+                    {topProducts.map((product, index) => (
                       <div
-                        className={`nsr-progress-fill ${item.className}`}
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
+                        className="nsr-product-row"
+                        key={String(product.id || product._id || product.name)}
+                      >
+                        <span className="nsr-rank">{index + 1}</span>
+                        <div className="nsr-product-thumb">🛒</div>
+
+                        <div className="nsr-product-info">
+                          <strong>{product.name || "Unnamed Product"}</strong>
+                          <small>
+                            Product ID: {product.id || product._id || "—"}
+                          </small>
+                        </div>
+
+                        <div className="nsr-product-sold">
+                          <strong>{Number(product.sold || 0)}</strong>
+                          <small>Sold</small>
+                        </div>
+
+                        <div className="nsr-product-price">
+                          {formatMoney(product.price)}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                );
-              })}
-
-              <div className="nsr-performance-footer">
-                Total orders: <strong>{rangeOrders.length}</strong>
-              </div>
-            </article>
-          </section>
-
-          <section className="nsr-panel nsr-products-panel">
-            <div className="nsr-panel-heading nsr-products-heading">
-              <div>
-                <h2>Top Selling Products</h2>
-                <p>Ranked by the sold quantity recorded in your product list</p>
-              </div>
-
-              <Link to="/seller/products" className="nsr-view-all">
-                Manage Products →
-              </Link>
-            </div>
-
-            <div className="nsr-search-row">
-              <input
-                type="search"
-                placeholder="Search top-selling products..."
-                aria-label="Search top-selling products"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-
-            {topProducts.length ? (
-              <div className="nsr-products-list">
-                {topProducts.map((product, index) => (
-                  <div
-                    className="nsr-product-row"
-                    key={String(product.id || product._id || product.name)}
-                  >
-                    <span className="nsr-rank">{index + 1}</span>
-                    <div className="nsr-product-thumb">🛒</div>
-
-                    <div className="nsr-product-info">
-                      <strong>{product.name || "Unnamed Product"}</strong>
-                      <small>
-                        Product ID: {product.id || product._id || "—"}
-                      </small>
-                    </div>
-
-                    <div className="nsr-product-sold">
-                      <strong>{Number(product.sold || 0)}</strong>
-                      <small>Sold</small>
-                    </div>
-
-                    <div className="nsr-product-price">
-                      {formatMoney(product.price)}
-                    </div>
+                ) : (
+                  <div className="nsr-empty">
+                    No matching products or delivered sales found.
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="nsr-empty">
-                No matching products found.
-              </div>
-            )}
-          </section>
+                )}
+              </section>
 
-          <section className="nsr-panel nsr-orders-panel">
-            <div className="nsr-panel-heading">
-              <div>
-                <h2>Recent Sales</h2>
-                <p>Orders recorded during the selected reporting period</p>
-              </div>
-              <Link to="/seller/orders" className="nsr-view-all">
-                View Orders →
-              </Link>
-            </div>
+              <section className="nsr-panel nsr-orders-panel">
+                <div className="nsr-panel-heading">
+                  <div>
+                    <h2>Recent Sales</h2>
+                    <p>Orders recorded during the selected reporting period</p>
+                  </div>
+                  <Link to="/seller/orders" className="nsr-view-all">
+                    View Orders →
+                  </Link>
+                </div>
 
-            <div className="nsr-table-scroll">
-              <table className="nsr-table">
-                <thead>
-                  <tr>
-                    <th>Order ID</th>
-                    <th>Customer</th>
-                    <th>Date</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
+                <div className="nsr-table-scroll">
+                  <table className="nsr-table">
+                    <thead>
+                      <tr>
+                        <th>Order ID</th>
+                        <th>Customer</th>
+                        <th>Date</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
 
-                <tbody>
-                  {recentOrders.map((order) => (
-                    <tr key={getOrderId(order)}>
-                      <td className="nsr-order-id">
-                        #{getOrderId(order).replace(/^#/, "")}
-                      </td>
-                      <td>{order.customer || "Customer"}</td>
-                      <td>{formatDate(order.date || order.createdAt)}</td>
-                      <td className="nsr-table-amount">
-                        {formatMoney(getOrderTotal(order))}
-                      </td>
-                      <td>
-                        <span
-                          className={`nsr-status nsr-status-${String(
-                            order.status || "Pending"
-                          ).toLowerCase()}`}
-                        >
-                          {order.status || "Pending"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                    <tbody>
+                      {recentOrders.map((order, index) => (
+                        <tr key={`${getOrderId(order)}-${index}`}>
+                          <td className="nsr-order-id">
+                            #{getOrderId(order).replace(/^#/, "")}
+                          </td>
+                          <td>{order.customer || "Customer"}</td>
+                          <td>{formatDate(order.date || order.createdAt)}</td>
+                          <td className="nsr-table-amount">
+                            {formatMoney(getOrderTotal(order))}
+                          </td>
+                          <td>
+                            <span
+                              className={`nsr-status nsr-status-${String(
+                                order.status || "Pending"
+                              )
+                                .toLowerCase()
+                                .replace(/\s+/g, "-")}`}
+                            >
+                              {order.status || "Pending"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
 
-                  {recentOrders.length === 0 && (
-                    <tr>
-                      <td colSpan="5" className="nsr-empty">
-                        No orders found for this period.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                      {recentOrders.length === 0 && (
+                        <tr>
+                          <td colSpan="5" className="nsr-empty">
+                            No orders found for this period.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
 
           <footer className="nsr-footer">
             <span>© 2026 NearShop. All rights reserved.</span>

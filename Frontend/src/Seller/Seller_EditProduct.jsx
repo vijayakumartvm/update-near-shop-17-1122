@@ -3,22 +3,27 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import "./Seller_EditProduct.css";
 
-const STORAGE_KEY = "nearshopSellerProducts";
+const API_URL = "http://localhost:5000/api";
 
-const categories = [
-  "Fruits & Vegetables",
-  "Dairy & Eggs",
-  "Bakery & Snacks",
-  "Grocery & Staples",
-  "Beverages",
-  "Household Essentials",
-  "Personal Care",
-  "Grains & Pulses",
-  "Frozen Foods",
-  "Organic Products",
-  "Baby Care",
-  "Others",
-];
+function getToken() {
+  return localStorage.getItem("nearshop-token");
+}
+
+function getImageUrl(image) {
+  if (!image) return "";
+
+  if (
+    image.startsWith("data:") ||
+    image.startsWith("http://") ||
+    image.startsWith("https://")
+  ) {
+    return image;
+  }
+
+  return image.startsWith("/")
+    ? `http://localhost:5000${image}`
+    : `http://localhost:5000/${image}`;
+}
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -74,33 +79,20 @@ function compressImage(file) {
   });
 }
 
-function loadProducts() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-
-  if (!saved) return [];
-
-  const parsed = JSON.parse(saved);
-
-  if (!Array.isArray(parsed)) {
-    throw new Error("The saved product list is invalid.");
-  }
-
-  return parsed;
-}
-
 export default function Seller_EditProduct() {
   const { id } = useParams();
   const navigate = useNavigate();
 
   const [product, setProduct] = useState(null);
+  const [categories, setCategories] = useState([]);
+
   const [form, setForm] = useState({
     name: "",
-    category: "Fruits & Vegetables",
+    category: "",
     price: "",
     stock: "",
     unit: "kg",
     description: "",
-    status: "Active",
   });
 
   const [imagePreview, setImagePreview] = useState("");
@@ -109,34 +101,93 @@ export default function Seller_EditProduct() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // Load product and categories from MongoDB
   useEffect(() => {
-    try {
-      const products = loadProducts();
-      const found = products.find(
-        (item) => String(item.id) === String(id)
-      );
+    async function loadProductDetails() {
+      try {
+        setLoading(true);
+        setNotice("");
 
-      if (found) {
+        const token = getToken();
+
+        if (!token) {
+          throw new Error("Please log in again. Seller token not found.");
+        }
+
+        const headers = {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        };
+
+        const [productResponse, categoryResponse] = await Promise.all([
+          fetch(`${API_URL}/products/my-products`, { headers }),
+          fetch(`${API_URL}/categories`, { headers }),
+        ]);
+
+        const productData = await productResponse.json();
+        const categoryData = await categoryResponse.json();
+
+        if (!productResponse.ok) {
+          throw new Error(
+            productData.message || "Unable to load your products."
+          );
+        }
+
+        if (!categoryResponse.ok) {
+          throw new Error(
+            categoryData.message || "Unable to load categories."
+          );
+        }
+
+        const productList = Array.isArray(productData)
+          ? productData
+          : productData.products || productData.data || [];
+
+        const categoryList = Array.isArray(categoryData)
+          ? categoryData
+          : categoryData.categories || categoryData.data || [];
+
+        setCategories(
+          categoryList.filter(
+            (item) => item.isActive !== false && item.status !== "inactive"
+          )
+        );
+
+        const found = productList.find(
+          (item) => String(item._id) === String(id)
+        );
+
+        if (!found) {
+          setProduct(null);
+          return;
+        }
+
         setProduct(found);
+
+        const categoryId =
+          typeof found.category === "object"
+            ? found.category?._id
+            : found.category;
+
         setForm({
           name: found.name || "",
-          category: found.category || "Fruits & Vegetables",
+          category: categoryId || "",
           price: String(found.price ?? ""),
           stock: String(found.stock ?? ""),
           unit: found.unit || "kg",
           description: found.description || "",
-          status: found.status || "Active",
         });
-        setImagePreview(found.image || "");
-      } else {
-        setProduct(null);
+
+        setImagePreview(getImageUrl(found.images?.[0] || ""));
+      } catch (error) {
+        console.error("Could not load product:", error);
+        setNotice(error.message || "Could not load product details.");
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error("Could not load product:", error);
-      setNotice("Could not read the saved products in this browser.");
-    } finally {
-      setLoading(false);
     }
+
+    loadProductDetails();
   }, [id]);
 
   function handleChange(event) {
@@ -157,10 +208,12 @@ export default function Seller_EditProduct() {
 
   async function handleImageChange(event) {
     const file = event.target.files?.[0];
+
     if (!file) return;
 
     try {
       const compressed = await compressImage(file);
+
       setImagePreview(compressed);
       setErrors((current) => ({ ...current, image: "" }));
       setNotice("");
@@ -172,7 +225,7 @@ export default function Seller_EditProduct() {
     }
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setNotice("");
 
@@ -213,51 +266,38 @@ export default function Seller_EditProduct() {
       return;
     }
 
-    setSaving(true);
-
     try {
-      const existingProducts = loadProducts();
-      const productIndex = existingProducts.findIndex(
-        (item) => String(item.id) === String(id)
-      );
+      setSaving(true);
 
-      if (productIndex === -1) {
-        throw new Error(
-          "This product could not be found in saved products."
-        );
+      const token = getToken();
+
+      if (!token) {
+        throw new Error("Please log in again.");
       }
 
-      const updatedProduct = {
-        ...existingProducts[productIndex],
+      const payload = {
         name: form.name.trim(),
         category: form.category,
         price: Number(form.price),
         stock: Number(form.stock),
         unit: form.unit,
         description: form.description.trim(),
-        status: form.status,
-        image: imagePreview,
-        updatedAt: new Date().toISOString(),
+        images: imagePreview ? [imagePreview] : [],
       };
 
-      const updatedProducts = [...existingProducts];
-      updatedProducts[productIndex] = updatedProduct;
+      const response = await fetch(`${API_URL}/products/${id}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
 
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedProducts)
-      );
+      const data = await response.json();
 
-      const verification = loadProducts();
-      const savedProduct = verification.find(
-        (item) => String(item.id) === String(id)
-      );
-
-      if (
-        !savedProduct ||
-        savedProduct.name !== updatedProduct.name
-      ) {
-        throw new Error("Could not verify the saved changes.");
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to update product.");
       }
 
       navigate("/seller/products", {
@@ -268,10 +308,7 @@ export default function Seller_EditProduct() {
       });
     } catch (error) {
       console.error("Product update failed:", error);
-      setNotice(
-        error.message ||
-          "Unable to update this product. Check your browser storage."
-      );
+      setNotice(error.message || "Unable to update this product.");
       setSaving(false);
     }
   }
@@ -288,7 +325,10 @@ export default function Seller_EditProduct() {
     return (
       <div className="nse-message">
         <h2>Product not found</h2>
-        <p>This product may have been deleted or is not saved in this browser.</p>
+        <p>
+          {notice ||
+            "This product may have been deleted or does not belong to your store."}
+        </p>
         <Link to="/seller/products" className="nse-primary-button">
           Back to Products
         </Link>
@@ -296,8 +336,18 @@ export default function Seller_EditProduct() {
     );
   }
 
+  const approvalStatus =
+    product.status === "approved"
+      ? "Approved"
+      : product.status === "rejected"
+      ? "Rejected"
+      : product.status === "inactive"
+      ? "Inactive"
+      : "Pending Approval";
+
   return (
     <div className="nse-page">
+      {/* SIDEBAR */}
       <aside className="nse-sidebar">
         <Link to="/seller/dashboard" className="nse-brand">
           <span className="nse-brand-icon">🌿</span>
@@ -346,6 +396,7 @@ export default function Seller_EditProduct() {
         <small className="nse-sidebar-footer">© 2026 NearShop</small>
       </aside>
 
+      {/* MAIN CONTENT */}
       <main className="nse-main">
         <header className="nse-topbar">
           <div>
@@ -363,9 +414,14 @@ export default function Seller_EditProduct() {
             <div>
               <p className="nse-eyebrow">PRODUCT MANAGEMENT</p>
               <h1>Edit Product</h1>
-              <p>Update your product information and save your changes.</p>
+              <p>
+                Update your product information and save your changes.
+              </p>
             </div>
-            <span className="nse-id-badge">{product.id}</span>
+
+            <span className="nse-id-badge">
+              {product.sku || product._id}
+            </span>
           </div>
 
           {notice && (
@@ -377,6 +433,7 @@ export default function Seller_EditProduct() {
           <form onSubmit={handleSubmit} noValidate>
             <div className="nse-form-layout">
               <div className="nse-form-column">
+                {/* BASIC INFORMATION */}
                 <section className="nse-card">
                   <div className="nse-card-heading">
                     <span className="nse-heading-icon">▤</span>
@@ -410,19 +467,33 @@ export default function Seller_EditProduct() {
                         name="category"
                         value={form.category}
                         onChange={handleChange}
+                        aria-invalid={Boolean(errors.category)}
                       >
-                        {!categories.includes(form.category) && (
-                          <option value={form.category}>
-                            {form.category}
-                          </option>
-                        )}
+                        <option value="">Select Category</option>
 
-                        {categories.map((category) => (
-                          <option key={category} value={category}>
-                            {category}
+                        {form.category &&
+                          !categories.some(
+                            (item) => item._id === form.category
+                          ) && (
+                            <option value={form.category}>
+                              {typeof product.category === "object"
+                                ? product.category?.name
+                                : "Current Category"}
+                            </option>
+                          )}
+
+                        {categories.map((item) => (
+                          <option key={item._id} value={item._id}>
+                            {item.name}
                           </option>
                         ))}
                       </select>
+
+                      {errors.category && (
+                        <small className="nse-error">
+                          {errors.category}
+                        </small>
+                      )}
                     </div>
 
                     <div className="nse-field">
@@ -455,12 +526,14 @@ export default function Seller_EditProduct() {
                       maxLength={1000}
                       placeholder="Describe your product..."
                     />
+
                     <small className="nse-character-count">
                       {form.description.length}/1000 characters
                     </small>
                   </div>
                 </section>
 
+                {/* PRICING AND STOCK */}
                 <section className="nse-card">
                   <div className="nse-card-heading">
                     <span className="nse-heading-icon">₹</span>
@@ -483,6 +556,7 @@ export default function Seller_EditProduct() {
                         onChange={handleChange}
                         aria-invalid={Boolean(errors.price)}
                       />
+
                       {errors.price && (
                         <small className="nse-error">{errors.price}</small>
                       )}
@@ -500,6 +574,7 @@ export default function Seller_EditProduct() {
                         onChange={handleChange}
                         aria-invalid={Boolean(errors.stock)}
                       />
+
                       {errors.stock && (
                         <small className="nse-error">{errors.stock}</small>
                       )}
@@ -507,47 +582,35 @@ export default function Seller_EditProduct() {
                   </div>
                 </section>
 
+                {/* ADMIN APPROVAL STATUS */}
                 <section className="nse-card">
                   <div className="nse-card-heading">
                     <span className="nse-heading-icon">✓</span>
                     <div>
-                      <h2>Product Status</h2>
-                      <p>Choose whether this product is active.</p>
+                      <h2>Product Approval Status</h2>
+                      <p>Managed by the NearShop Admin.</p>
                     </div>
                   </div>
 
                   <div className="nse-status-options">
-                    <label>
-                      <input
-                        type="radio"
-                        name="status"
-                        value="Active"
-                        checked={form.status === "Active"}
-                        onChange={handleChange}
-                      />
-                      <span>
-                        <strong>Active</strong>
-                        <small>Available for customers.</small>
-                      </span>
-                    </label>
-
-                    <label>
-                      <input
-                        type="radio"
-                        name="status"
-                        value="Inactive"
-                        checked={form.status === "Inactive"}
-                        onChange={handleChange}
-                      />
-                      <span>
-                        <strong>Inactive</strong>
-                        <small>Not currently available.</small>
-                      </span>
-                    </label>
+                    <div>
+                      <strong>{approvalStatus}</strong>
+                      <small>
+                        Sellers can update product details, but approval
+                        decisions are controlled by the Admin.
+                      </small>
+                    </div>
                   </div>
+
+                  {product.rejectionReason && (
+                    <p className="nse-error">
+                      Admin feedback: {product.rejectionReason}
+                    </p>
+                  )}
                 </section>
               </div>
 
+              {/* IMAGE COLUMN */}
               <div className="nse-image-column">
                 <section className="nse-card">
                   <div className="nse-card-heading">
@@ -560,7 +623,10 @@ export default function Seller_EditProduct() {
 
                   <div className="nse-image-preview">
                     {imagePreview ? (
-                      <img src={imagePreview} alt={form.name || "Product"} />
+                      <img
+                        src={imagePreview}
+                        alt={form.name || "Product"}
+                      />
                     ) : (
                       <div className="nse-no-image">
                         <span>🛍️</span>
@@ -569,7 +635,10 @@ export default function Seller_EditProduct() {
                     )}
                   </div>
 
-                  <label htmlFor="edit-image" className="nse-upload-button">
+                  <label
+                    htmlFor="edit-image"
+                    className="nse-upload-button"
+                  >
                     ↑ Change Product Image
                   </label>
 
@@ -601,8 +670,12 @@ export default function Seller_EditProduct() {
               </div>
             </div>
 
+            {/* FORM BUTTONS */}
             <div className="nse-form-actions">
-              <Link to="/seller/products" className="nse-cancel-button">
+              <Link
+                to="/seller/products"
+                className="nse-cancel-button"
+              >
                 Cancel
               </Link>
 

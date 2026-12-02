@@ -121,6 +121,11 @@ const walletTransactionSchema = new mongoose.Schema({
         default: "",
         trim: true,
     },
+    // Expiry date for promotional wallet credits
+    expiresAt: {
+        type: Date,
+        default: null,
+    },
 
     // Admin who made an adjustment, if applicable
     performedBy: {

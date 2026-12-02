@@ -65,7 +65,7 @@ export default function Category_product() {
             <Link
               className="all-category-card"
               key={category.name}
-              to={category.target || `/products?category=${encodeURIComponent(category.name)}`}
+              to={`/category/${category.slug || category.name.toLowerCase().replace(/\s+/g, "-")}`}
             >
               <div className="all-category-card-image">
                 <img src={category.image} alt="" loading="lazy" />
@@ -103,7 +103,7 @@ export default function Category_product() {
               <Link
                 className="popular-category-item"
                 key={category.name}
-                to={`/products?category=${encodeURIComponent(category.name)}`}
+                to={`/category/${category.slug || category.name.toLowerCase().replace(/\s+/g, "-")}`}
               >
                 <img src={category.image} alt="" loading="lazy" />
                 <span>{category.name}</span>

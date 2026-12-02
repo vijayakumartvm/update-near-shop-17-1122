@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 
 const couponSchema = new mongoose.Schema({
-    // Coupon code
     code: {
         type: String,
         required: true,
@@ -10,13 +9,18 @@ const couponSchema = new mongoose.Schema({
         trim: true,
     },
 
+title: {
+    type: String,
+    required: true,
+    trim: true,
+},
+
     description: {
         type: String,
         default: "",
         trim: true,
     },
 
-    // Coupon purpose
     couponType: {
         type: String,
         enum: [
@@ -28,7 +32,6 @@ const couponSchema = new mongoose.Schema({
         required: true,
     },
 
-    // Where the coupon can be used
     appliesTo: {
         type: String,
         enum: [
@@ -39,35 +42,30 @@ const couponSchema = new mongoose.Schema({
         default: "grocery_order",
     },
 
-    // Minimum grocery purchase requirement
     minimumOrderAmount: {
         type: Number,
         default: 0,
         min: 0,
     },
 
-    // Discount amount or percentage
     discountValue: {
         type: Number,
         default: 0,
         min: 0,
     },
 
-    // Maximum percentage discount
     maximumDiscount: {
         type: Number,
         default: null,
         min: 0,
     },
 
-    // Movie ticket reward details
     ticketReward: {
         ticketCount: {
             type: Number,
             default: 1,
             min: 1,
         },
-
         maximumTicketValue: {
             type: Number,
             default: 0,
@@ -75,7 +73,6 @@ const couponSchema = new mongoose.Schema({
         },
     },
 
-    // Overall usage limits
     usageLimit: {
         type: Number,
         default: null,
@@ -94,7 +91,6 @@ const couponSchema = new mongoose.Schema({
         min: 1,
     },
 
-    // Coupon validity
     validFrom: {
         type: Date,
         required: true,
@@ -105,19 +101,16 @@ const couponSchema = new mongoose.Schema({
         required: true,
     },
 
-    // Coupon status
     isActive: {
         type: Boolean,
         default: true,
     },
 
-    // Automatic coupon application
     isAutoApply: {
         type: Boolean,
         default: false,
     },
 
-    // Admin who created the coupon
     createdBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
@@ -127,7 +120,6 @@ const couponSchema = new mongoose.Schema({
     timestamps: true,
 });
 
-// Normalize coupon codes
 couponSchema.pre("validate", function() {
     if (this.code) {
         this.code = this.code.trim().toUpperCase();
@@ -155,9 +147,11 @@ couponSchema.pre("validate", function() {
     }
 });
 
-// Database indexes
-
-couponSchema.index({ isActive: 1, validFrom: 1, validUntil: 1 });
+couponSchema.index({
+    isActive: 1,
+    validFrom: 1,
+    validUntil: 1,
+});
 
 const Coupon = mongoose.model("Coupon", couponSchema);
 

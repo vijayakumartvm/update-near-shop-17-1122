@@ -18,7 +18,33 @@ import {
 } from "lucide-react";
 import "./Admin_Support.css";
 
-const STORAGE_KEY = "nearshopAdminSupportTickets";
+const API_URL = "http://localhost:5000/api/admin/support";
+
+function getAdminToken() {
+  return localStorage.getItem("nearshopAdminToken");
+}
+
+function mapTicketFromAPI(ticket) {
+  return {
+    id: ticket._id,
+    subject: ticket.subject || "",
+    customer: ticket.customerName || ticket.customer?.name || "Customer",
+    email: ticket.email || ticket.customer?.email || "",
+    role: ticket.role || "Customer",
+    category: ticket.category || "General",
+    priority: ticket.priority || "Medium",
+    status: ticket.status || "Open",
+    orderId: ticket.orderId || "—",
+    createdAt: ticket.createdAt,
+    description: ticket.description || "",
+    replies: (ticket.replies || []).map((reply, index) => ({
+      id: reply._id || index,
+      sender: reply.sender || "Admin",
+      message: reply.message || "",
+      date: reply.date,
+    })),
+  };
+}
 
 const defaultTickets = [
   {
@@ -189,7 +215,8 @@ function priorityClass(priority) {
 }
 
 export default function Admin_Support() {
-  const [tickets, setTickets] = useState(loadTickets);
+  const [tickets, setTickets] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
@@ -201,9 +228,40 @@ export default function Admin_Support() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
-  }, [tickets]);
+ useEffect(() => {
+  fetchSupportTickets();
+}, []);
+
+async function fetchSupportTickets() {
+  try {
+    setLoading(true);
+
+    const token = getAdminToken();
+
+    if (!token) {
+      throw new Error("Admin login expired. Please log in again.");
+    }
+
+    const response = await fetch(API_URL, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Unable to load support tickets.");
+    }
+
+    setTickets((data.tickets || []).map(mapTicketFromAPI));
+  } catch (error) {
+    console.error("Support tickets loading error:", error);
+    notify(error.message);
+  } finally {
+    setLoading(false);
+  }
+}
 
   const selectedTicket =
     tickets.find((ticket) => ticket.id === selectedTicketId) || null;

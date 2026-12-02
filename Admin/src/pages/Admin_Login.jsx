@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect  } from "react";
+import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ShieldCheck,
@@ -12,28 +12,20 @@ import {
 } from "lucide-react";
 import "./Admin_Login.css";
 
-
 import heroBackground from "../assets/images/hero-background.png";
 import shopLogo from "../assets/images/shop-name1.png";
+
 const API_URL = "http://localhost:5000/api";
-const BACKEND_URL = "http://localhost:5000";
 
 function Admin_Login() {
   const navigate = useNavigate();
-
-
-  // useEffect(() => {
-  //   alert(
-  //     "Welcome to NearShop Admin Portal! Please log in with your authorised administrator account."
-  //   );
-  // }, []);
-
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -41,7 +33,14 @@ function Admin_Login() {
 
     const cleanEmail = email.trim().toLowerCase();
 
+    if (!cleanEmail || !password) {
+      setError("Please enter your admin email and password.");
+      return;
+    }
+
     try {
+      setLoading(true);
+
       const response = await fetch(`${API_URL}/auth/login`, {
         method: "POST",
         headers: {
@@ -57,16 +56,16 @@ function Admin_Login() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Admin login failed");
+        throw new Error(data.message || "Admin login failed.");
       }
 
       if (data.user?.role !== "admin" || !data.token) {
-        throw new Error("Admin authentication failed");
+        throw new Error("Admin authentication failed.");
       }
 
       localStorage.setItem("nearshopAdminToken", data.token);
       localStorage.setItem("nearshopAdminLoggedIn", "true");
-      localStorage.setItem("nearshopAdminName", data.user.name);
+      localStorage.setItem("nearshopAdminName", data.user.name || "Admin");
       localStorage.setItem(
         "nearshopAdminUser",
         JSON.stringify(data.user)
@@ -78,12 +77,15 @@ function Admin_Login() {
         localStorage.removeItem("nearshopAdminRemember");
       }
 
-      alert("Welcome to NearShop Admin Dashboard! Login successful.");
-
       navigate("/admin/dashboard", { replace: true });
-
-    } catch (error) {
-      setError(error.message || "Unable to connect to the server.");
+    } catch (err) {
+      setError(
+        err.message === "Failed to fetch"
+          ? "Cannot connect to the server. Please check that your backend is running."
+          : err.message || "Unable to login. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -102,6 +104,7 @@ function Admin_Login() {
           <span className="near-login-portal-label">
             ADMIN PORTAL
           </span>
+
           <span className="near-login-secure">
             <ShieldCheck size={17} />
             Secure Login
@@ -163,10 +166,7 @@ function Admin_Login() {
           <section className="near-login-form-section">
             <div className="near-login-form-inner">
               <div className="near-login-mobile-brand">
-                <img
-                  src="/assets/images/shop-name1.png"
-                  alt="NearShop"
-                />
+                <img src={shopLogo} alt="NearShop" />
               </div>
 
               <div className="near-login-heading">
@@ -246,7 +246,8 @@ function Admin_Login() {
                     />
                     Remember me
                   </label>
-                  <span>Authorised administrators only</span>
+
+                  <span>Authorized administrators only</span>
                 </div>
 
                 {error && (
@@ -255,8 +256,15 @@ function Admin_Login() {
                   </p>
                 )}
 
-                <button type="submit" className="near-login-submit">
-                  Sign In to Dashboard
+                <button
+                  type="submit"
+                  className="near-login-submit"
+                  disabled={loading}
+                >
+                  <span>
+                    {loading ? "Signing In..." : "Sign In to Dashboard"}
+                  </span>
+
                   <ArrowRight size={18} />
                 </button>
               </form>
@@ -268,15 +276,9 @@ function Admin_Login() {
               <div className="near-login-security-note">
                 <ShieldCheck size={19} />
                 <p>
-                  This portal is intended for authorised NearShop
+                  This portal is intended for authorized NearShop
                   administrators.
                 </p>
-              </div>
-
-              <div className="near-login-demo">
-                <strong>Demo credentials</strong>
-                <span>Email: admin@nearshop.com</span>
-                <span>Password: Admin@123</span>
               </div>
             </div>
           </section>

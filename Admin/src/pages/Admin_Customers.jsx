@@ -2,7 +2,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Users,
-  UserRound,
   Search,
   CircleCheck,
   Ban,
@@ -19,103 +18,7 @@ import {
 } from "lucide-react";
 import "./Admin_Customers.css";
 
-const STORAGE_KEY = "nearshopAdminCustomers";
-
-const initialCustomers = [
-  {
-    id: "NS-CU-1001",
-    name: "Priya Sharma",
-    email: "priya@example.com",
-    phone: "+91 98765 43210",
-    location: "Anna Nagar, Chennai",
-    joined: "2026-06-12",
-    orders: 18,
-    spent: 12450,
-    status: "Active",
-    initials: "PS",
-    color: "rose",
-  },
-  {
-    id: "NS-CU-1002",
-    name: "Rahul Mehta",
-    email: "rahul@example.com",
-    phone: "+91 98765 43211",
-    location: "Velachery, Chennai",
-    joined: "2026-07-05",
-    orders: 12,
-    spent: 8900,
-    status: "Active",
-    initials: "RM",
-    color: "blue",
-  },
-  {
-    id: "NS-CU-1003",
-    name: "Sneha Iyer",
-    email: "sneha@example.com",
-    phone: "+91 98765 43212",
-    location: "Adyar, Chennai",
-    joined: "2026-08-19",
-    orders: 7,
-    spent: 4260,
-    status: "Active",
-    initials: "SI",
-    color: "purple",
-  },
-  {
-    id: "NS-CU-1004",
-    name: "Arjun Kumar",
-    email: "arjun@example.com",
-    phone: "+91 98765 43213",
-    location: "Tambaram, Chennai",
-    joined: "2026-05-22",
-    orders: 25,
-    spent: 18750,
-    status: "Active",
-    initials: "AK",
-    color: "green",
-  },
-  {
-    id: "NS-CU-1005",
-    name: "Neha Jain",
-    email: "neha@example.com",
-    phone: "+91 98765 43214",
-    location: "Guindy, Chennai",
-    joined: "2026-09-14",
-    orders: 2,
-    spent: 950,
-    status: "Blocked",
-    initials: "NJ",
-    color: "orange",
-  },
-  {
-    id: "NS-CU-1006",
-    name: "Karthik Raj",
-    email: "karthik@example.com",
-    phone: "+91 98765 43215",
-    location: "T. Nagar, Chennai",
-    joined: "2026-10-02",
-    orders: 4,
-    spent: 2150,
-    status: "Active",
-    initials: "KR",
-    color: "teal",
-  },
-];
-
-function loadCustomers() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch (error) {
-    console.error("Unable to load customers:", error);
-  }
-
-  return initialCustomers;
-}
+const API_URL = "http://localhost:5000/api/admin/customers";
 
 function formatCurrency(value) {
   return `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -124,9 +27,9 @@ function formatCurrency(value) {
 function formatDate(value) {
   if (!value) return "—";
 
-  const date = new Date(`${value}T00:00:00`);
+  const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return "—";
 
   return date.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -135,53 +38,113 @@ function formatDate(value) {
   });
 }
 
+function getInitials(name = "") {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "CU";
+}
+
+const avatarColors = [
+  "rose",
+  "blue",
+  "purple",
+  "green",
+  "orange",
+  "teal",
+];
+
 function Admin_Customers() {
-  const [customers, setCustomers] = useState(loadCustomers);
+  const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [notice, setNotice] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [updatingId, setUpdatingId] = useState(null);
+
+  // Load real customers from MongoDB
+  const fetchCustomers = async () => {
+    try {
+      setLoading(true);
+      setNotice("");
+
+      const token = localStorage.getItem("nearshopAdminToken");
+
+      if (!token) {
+        throw new Error("Admin login token not found. Please log in again.");
+      }
+
+      const response = await fetch(API_URL, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to load customers");
+      }
+
+      setCustomers(data.customers || []);
+    } catch (error) {
+      console.error("Customer loading error:", error);
+      setNotice(error.message || "Failed to load customers.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(customers));
-    } catch (error) {
-      console.error("Unable to save customers:", error);
-      setNotice("Could not save changes in browser storage.");
-    }
-  }, [customers]);
+    fetchCustomers();
+  }, []);
 
+  // Customer statistics
   const counts = useMemo(() => {
-    const totalSpent = customers.reduce(
-      (sum, customer) => sum + Number(customer.spent || 0),
-      0
-    );
-
     return {
       total: customers.length,
-      active: customers.filter((customer) => customer.status === "Active").length,
-      blocked: customers.filter((customer) => customer.status === "Blocked").length,
+
+      active: customers.filter(
+        (customer) => customer.isActive
+      ).length,
+
+      blocked: customers.filter(
+        (customer) => !customer.isActive
+      ).length,
+
       orders: customers.reduce(
         (sum, customer) => sum + Number(customer.orders || 0),
         0
       ),
-      totalSpent,
+
+      totalSpent: customers.reduce(
+        (sum, customer) => sum + Number(customer.spent || 0),
+        0
+      ),
     };
   }, [customers]);
 
+  // Search and filter
   const filteredCustomers = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return customers.filter((customer) => {
+      const status = customer.isActive ? "Active" : "Blocked";
+
       const matchesStatus =
-        statusFilter === "All" || customer.status === statusFilter;
+        statusFilter === "All" || statusFilter === status;
 
       const searchableText = [
-        customer.id,
+        customer._id,
         customer.name,
         customer.email,
         customer.phone,
-        customer.location,
       ]
         .join(" ")
         .toLowerCase();
@@ -190,26 +153,67 @@ function Admin_Customers() {
     });
   }, [customers, search, statusFilter]);
 
-  const toggleCustomerStatus = (customer) => {
-    const nextStatus =
-      customer.status === "Active" ? "Blocked" : "Active";
+  // Block or reactivate customer in MongoDB
+  const toggleCustomerStatus = async (customer) => {
+    const nextStatus = !customer.isActive;
 
     const confirmed = window.confirm(
-      `${nextStatus === "Blocked" ? "Block" : "Reactivate"} ${customer.name}?`
+      `${nextStatus ? "Reactivate" : "Block"} ${customer.name}?`
     );
 
     if (!confirmed) return;
 
-    setCustomers((current) =>
-      current.map((item) =>
-        item.id === customer.id
-          ? { ...item, status: nextStatus }
-          : item
-      )
-    );
+    try {
+      setUpdatingId(customer._id);
 
-    setSelectedCustomer(null);
-    setNotice(`${customer.name} is now ${nextStatus.toLowerCase()}.`);
+      const token = localStorage.getItem("nearshopAdminToken");
+
+      const response = await fetch(
+        `${API_URL}/${customer._id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            isActive: nextStatus,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to update customer");
+      }
+
+      // Update the customer using the backend response
+      setCustomers((current) =>
+        current.map((item) =>
+          item._id === customer._id
+            ? { ...item, isActive: data.customer.isActive }
+            : item
+        )
+      );
+
+      setSelectedCustomer((current) =>
+        current && current._id === customer._id
+          ? { ...current, isActive: data.customer.isActive }
+          : current
+      );
+
+      setNotice(
+        `${customer.name} is now ${
+          nextStatus ? "active" : "blocked"
+        }.`
+      );
+    } catch (error) {
+      console.error("Customer status error:", error);
+      setNotice(error.message || "Could not update customer status.");
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   return (
@@ -245,7 +249,7 @@ function Admin_Customers() {
           <div>
             <p>Total Customers</p>
             <h3>{counts.total.toLocaleString("en-IN")}</h3>
-            <small>Customer records</small>
+            <small>Real customer records</small>
           </div>
         </article>
 
@@ -267,7 +271,7 @@ function Admin_Customers() {
           <div>
             <p>Total Orders</p>
             <h3>{counts.orders.toLocaleString("en-IN")}</h3>
-            <small>Across listed customers</small>
+            <small>Non-cancelled orders</small>
           </div>
         </article>
 
@@ -337,82 +341,99 @@ function Admin_Customers() {
             </thead>
 
             <tbody>
-              {filteredCustomers.map((customer) => (
-                <tr key={customer.id}>
-                  <td>
-                    <div className="nsc-customer-cell">
-                      <span className={`nsc-avatar ${customer.color}`}>
-                        {customer.initials}
-                      </span>
-
-                      <div>
-                        <strong>{customer.name}</strong>
-                        <small>{customer.id}</small>
-                      </div>
-                    </div>
-                  </td>
-
-                  <td>
-                    <div className="nsc-contact-cell">
-                      <span>{customer.email}</span>
-                      <small>{customer.phone}</small>
-                    </div>
-                  </td>
-
-                  <td>{customer.orders}</td>
-                  <td className="nsc-money">{formatCurrency(customer.spent)}</td>
-                  <td>{formatDate(customer.joined)}</td>
-
-                  <td>
-                    <span className={`nsc-status ${customer.status.toLowerCase()}`}>
-                      <span />
-                      {customer.status}
-                    </span>
-                  </td>
-
-                  <td>
-                    <div className="nsc-actions">
-                      <button
-                        type="button"
-                        className="nsc-view-button"
-                        onClick={() => setSelectedCustomer(customer)}
-                        aria-label={`View ${customer.name}`}
-                        title="View customer"
-                      >
-                        <Eye size={15} />
-                      </button>
-
-                      <button
-                        type="button"
-                        className={
-                          customer.status === "Active"
-                            ? "nsc-block-button"
-                            : "nsc-activate-button"
-                        }
-                        onClick={() => toggleCustomerStatus(customer)}
-                        aria-label={
-                          customer.status === "Active"
-                            ? `Block ${customer.name}`
-                            : `Reactivate ${customer.name}`
-                        }
-                        title={
-                          customer.status === "Active"
-                            ? "Block customer"
-                            : "Reactivate customer"
-                        }
-                      >
-                        {customer.status === "Active" ? (
-                          <Ban size={15} />
-                        ) : (
-                          <UserCheck size={15} />
-                        )}
-                      </button>
-                    </div>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="nsc-empty">
+                    Loading customers from MongoDB...
                   </td>
                 </tr>
-              ))}
+              ) : filteredCustomers.map((customer, index) => {
+                const status = customer.isActive ? "Active" : "Blocked";
+                const initials = getInitials(customer.name);
+                const color = avatarColors[index % avatarColors.length];
 
-              {filteredCustomers.length === 0 && (
+                return (
+                  <tr key={customer._id}>
+                    <td>
+                      <div className="nsc-customer-cell">
+                        <span className={`nsc-avatar ${color}`}>
+                          {initials}
+                        </span>
+
+                        <div>
+                          <strong>{customer.name}</strong>
+                          <small>{customer._id}</small>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td>
+                      <div className="nsc-contact-cell">
+                        <span>{customer.email}</span>
+                        <small>{customer.phone || "No phone number"}</small>
+                      </div>
+                    </td>
+
+                    <td>{customer.orders || 0}</td>
+
+                    <td className="nsc-money">
+                      {formatCurrency(customer.spent)}
+                    </td>
+
+                    <td>{formatDate(customer.createdAt)}</td>
+
+                    <td>
+                      <span className={`nsc-status ${status.toLowerCase()}`}>
+                        <span />
+                        {status}
+                      </span>
+                    </td>
+
+                    <td>
+                      <div className="nsc-actions">
+                        <button
+                          type="button"
+                          className="nsc-view-button"
+                          onClick={() => setSelectedCustomer(customer)}
+                          aria-label={`View ${customer.name}`}
+                          title="View customer"
+                        >
+                          <Eye size={15} />
+                        </button>
+
+                        <button
+                          type="button"
+                          className={
+                            customer.isActive
+                              ? "nsc-block-button"
+                              : "nsc-activate-button"
+                          }
+                          disabled={updatingId === customer._id}
+                          onClick={() => toggleCustomerStatus(customer)}
+                          aria-label={
+                            customer.isActive
+                              ? `Block ${customer.name}`
+                              : `Reactivate ${customer.name}`
+                          }
+                          title={
+                            customer.isActive
+                              ? "Block customer"
+                              : "Reactivate customer"
+                          }
+                        >
+                          {customer.isActive ? (
+                            <Ban size={15} />
+                          ) : (
+                            <UserCheck size={15} />
+                          )}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {!loading && filteredCustomers.length === 0 && (
                 <tr>
                   <td colSpan={7} className="nsc-empty">
                     <Users size={28} />
@@ -428,7 +449,7 @@ function Admin_Customers() {
         <div className="nsc-table-footer">
           Showing {filteredCustomers.length} of {customers.length} customers
           <span>
-            Sample customer spending: {formatCurrency(counts.totalSpent)}
+            Total customer spending: {formatCurrency(counts.totalSpent)}
           </span>
         </div>
       </div>
@@ -450,13 +471,13 @@ function Admin_Customers() {
             aria-labelledby="nsc-modal-title"
           >
             <div className="nsc-modal-heading">
-              <span className={`nsc-modal-avatar ${selectedCustomer.color}`}>
-                {selectedCustomer.initials}
+              <span className="nsc-modal-avatar blue">
+                {getInitials(selectedCustomer.name)}
               </span>
 
               <div>
                 <h3 id="nsc-modal-title">{selectedCustomer.name}</h3>
-                <p>{selectedCustomer.id}</p>
+                <p>{selectedCustomer._id}</p>
               </div>
 
               <button
@@ -470,9 +491,13 @@ function Admin_Customers() {
 
             <div className="nsc-modal-status">
               <span>Account status</span>
-              <span className={`nsc-status ${selectedCustomer.status.toLowerCase()}`}>
+              <span
+                className={`nsc-status ${
+                  selectedCustomer.isActive ? "active" : "blocked"
+                }`}
+              >
                 <span />
-                {selectedCustomer.status}
+                {selectedCustomer.isActive ? "Active" : "Blocked"}
               </span>
             </div>
 
@@ -489,7 +514,7 @@ function Admin_Customers() {
                 <Phone size={17} />
                 <span>
                   <small>Phone number</small>
-                  <strong>{selectedCustomer.phone}</strong>
+                  <strong>{selectedCustomer.phone || "Not provided"}</strong>
                 </span>
               </div>
 
@@ -497,7 +522,7 @@ function Admin_Customers() {
                 <MapPin size={17} />
                 <span>
                   <small>Location</small>
-                  <strong>{selectedCustomer.location}</strong>
+                  <strong>Not available in customer profile</strong>
                 </span>
               </div>
 
@@ -505,7 +530,7 @@ function Admin_Customers() {
                 <CalendarDays size={17} />
                 <span>
                   <small>Joined on</small>
-                  <strong>{formatDate(selectedCustomer.joined)}</strong>
+                  <strong>{formatDate(selectedCustomer.createdAt)}</strong>
                 </span>
               </div>
             </div>
@@ -514,7 +539,7 @@ function Admin_Customers() {
               <div>
                 <ShoppingCart size={18} />
                 <small>Total orders</small>
-                <strong>{selectedCustomer.orders}</strong>
+                <strong>{selectedCustomer.orders || 0}</strong>
               </div>
 
               <div>
@@ -527,13 +552,14 @@ function Admin_Customers() {
             <button
               type="button"
               className={
-                selectedCustomer.status === "Active"
+                selectedCustomer.isActive
                   ? "nsc-modal-block"
                   : "nsc-modal-activate"
               }
+              disabled={updatingId === selectedCustomer._id}
               onClick={() => toggleCustomerStatus(selectedCustomer)}
             >
-              {selectedCustomer.status === "Active" ? (
+              {selectedCustomer.isActive ? (
                 <>
                   <Ban size={16} /> Block Customer
                 </>
@@ -548,9 +574,8 @@ function Admin_Customers() {
       )}
 
       <p className="nsc-demo-note">
-        Demo mode: these customer records are sample data saved in this
-        browser. Blocking an account will not affect the live Customer app
-        until the shared backend is connected.
+        Customer records are loaded from your NearShop backend and MongoDB.
+        Account status changes are saved to the database.
       </p>
     </section>
   );

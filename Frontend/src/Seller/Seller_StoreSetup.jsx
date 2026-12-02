@@ -82,8 +82,7 @@ function Seller_StoreSetup() {
 
     return nextErrors;
   };
-
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
 
     const nextErrors = validateForm();
@@ -93,29 +92,64 @@ function Seller_StoreSetup() {
       return;
     }
 
+    const token = localStorage.getItem("nearshop-token");
+
+    if (!token) {
+      setMessage("Please log in again.");
+      navigate("/seller/login");
+      return;
+    }
+
     const storeDetails = {
-      ...form,
-      address: form.address.trim(),
-      pincode: form.pincode.trim(),
+      storeName: sellerProfile.shopName,
+      storeDescription: "",
+      storeCategory: "Grocery",
+      contactPhone: sellerProfile.phone,
+      supportEmail: sellerProfile.email,
+      address: {
+        street: form.address.trim(),
+        pincode: form.pincode.trim(),
+        country: "India",
+      },
+      openingHours: form.openingHours,
       deliveryRadius: Number(form.deliveryRadius),
-      storeSetupCompleted: true,
-      updatedAt: new Date().toISOString(),
     };
 
     try {
+      const response = await fetch(
+        "http://localhost:5000/api/sellers/profile",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(storeDetails),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(data.message || "Unable to save store details.");
+        return;
+      }
+
       localStorage.setItem(
         "nearshopStoreSetup",
-        JSON.stringify(storeDetails)
+        JSON.stringify({
+          ...form,
+          storeSetupCompleted: true,
+          updatedAt: new Date().toISOString(),
+        })
       );
 
-      setMessage("Store details saved successfully.");
-
-      // Continue to dashboard after saving.
-      navigate("/seller/dashboard");
-    } catch {
       setMessage(
-        "Could not save your store details. Check your browser storage."
+        "Store details submitted successfully! Waiting for admin approval."
       );
+    } catch (error) {
+      console.error("Store setup error:", error);
+      setMessage("Cannot connect to backend. Please check your server.");
     }
   };
 

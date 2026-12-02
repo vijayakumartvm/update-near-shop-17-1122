@@ -21,7 +21,8 @@ function Seller_Register() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const [otpStep, setOtpStep] = useState(false);
-  const [otp, setOtp] = useState("");
+  const [emailOtp, setEmailOtp] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
   const [message, setMessage] = useState("");
 
   // Keep focus on the OTP field without forcing the page to scroll.
@@ -50,7 +51,7 @@ function Seller_Register() {
     setMessage("");
   };
 
-  const handleRegister = (event) => {
+  const handleRegister = async (event) => {
     event.preventDefault();
 
     const nextErrors = {};
@@ -64,23 +65,20 @@ function Seller_Register() {
     }
 
     if (!/^[6-9]\d{9}$/.test(form.phone)) {
-      nextErrors.phone =
-        "Enter a valid 10-digit Indian mobile number.";
+      nextErrors.phone = "Enter a valid 10-digit Indian mobile number.";
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       nextErrors.email = "Enter a valid email address.";
     }
 
-    if (form.password.length < 8) {
-      nextErrors.password =
-        "Password must contain at least 8 characters.";
-    } else if (
+    if (
+      form.password.length < 8 ||
       !/[A-Z]/.test(form.password) ||
       !/[0-9]/.test(form.password)
     ) {
       nextErrors.password =
-        "Include an uppercase letter and a number.";
+        "Use at least 8 characters, including an uppercase letter and a number.";
     }
 
     if (form.confirmPassword !== form.password) {
@@ -94,56 +92,116 @@ function Seller_Register() {
     setErrors(nextErrors);
     setMessage("");
 
-    if (Object.keys(nextErrors).length > 0) {
-      return;
-    }
-
-    setOtp("");
-    setErrors({});
-    setOtpStep(true);
-
-    setMessage(
-      "Demo verification: enter 123456 to test OTP verification. Real OTP delivery requires a backend."
-    );
-  };
-
-  const verifyOtp = (event) => {
-    event.preventDefault();
-
-    if (!/^\d{6}$/.test(otp)) {
-      setErrors({
-        otp: "Enter the six-digit OTP.",
-      });
-      return;
-    }
-
-    if (otp !== "123456") {
-      setErrors({
-        otp: "Incorrect demo OTP. Enter 123456.",
-      });
-      return;
-    }
-
-    const profile = {
-      shopName: form.shopName.trim(),
-      ownerName: form.ownerName.trim(),
-      phone: form.phone,
-      countryCode: "+91",
-      email: form.email.trim().toLowerCase(),
-      registrationDemoCompleted: true,
-    };
+    if (Object.keys(nextErrors).length > 0) return;
 
     try {
+      setMessage("Sending verification OTP...");
+
+      const response = await fetch(
+        "http://localhost:5000/api/auth/register",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: form.ownerName.trim(),
+            email: form.email.trim().toLowerCase(),
+            password: form.password,
+            phone: form.phone,
+            role: "seller",
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(data.message || "Registration failed.");
+        return;
+      }
+
+      setEmailOtp("");
+      setPhoneOtp("");
+      setErrors({});
+      setOtpStep(true);
+
+      setMessage(
+        "Email OTP sent. Check your inbox. Mobile OTP is available in your backend terminal."
+      );
+    } catch (error) {
+      console.error("Seller registration error:", error);
+      setMessage("Cannot connect to backend. Please check your server.");
+    }
+  };
+
+
+  const verifyOtp = async (event) => {
+    event.preventDefault();
+
+    const nextErrors = {};
+
+    if (!/^\d{6}$/.test(emailOtp)) {
+      nextErrors.emailOtp = "Enter the six-digit email OTP.";
+    }
+
+    if (!/^\d{6}$/.test(phoneOtp)) {
+      nextErrors.phoneOtp = "Enter the six-digit mobile OTP.";
+    }
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) return;
+
+    try {
+      setMessage("Verifying your account...");
+
+      const response = await fetch(
+        "http://localhost:5000/api/auth/verify-registration",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: form.email.trim().toLowerCase(),
+            emailOtp,
+            phoneOtp,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(data.message || "OTP verification failed.");
+        return;
+      }
+
+      // Save verified account details
+      localStorage.setItem("nearshop-token", data.token);
+      localStorage.setItem("nearshop-user", JSON.stringify(data.user));
+
+      const profile = {
+        shopName: form.shopName.trim(),
+        ownerName: form.ownerName.trim(),
+        phone: form.phone,
+        countryCode: "+91",
+        email: form.email.trim().toLowerCase(),
+        registrationCompleted: true,
+      };
+
       localStorage.setItem(
         "nearshopSellerProfile",
         JSON.stringify(profile)
       );
 
-      localStorage.setItem("nearshopSellerRegistered", "true");
+      setMessage("Seller account created successfully!");
 
-      navigate("/seller/store-setup");
-    } catch {
-      setMessage("Your browser could not save the demo profile.");
+      navigate("/seller/login");
+    } catch (error) {
+      console.error("Seller OTP verification error:", error);
+      setMessage("Cannot connect to backend. Please check your server.");
     }
   };
 
@@ -520,48 +578,61 @@ function Seller_Register() {
             ) : (
               <>
                 {/* OTP verification screen */}
-                <div className="ns-auth-card-heading">
-                  <h2>Verify Your Account</h2>
-                  <p>Enter the six-digit demo OTP to continue</p>
-                </div>
-
-                {message && (
-                  <div className="ns-auth-message" role="status">
-                    {message}
-                  </div>
-                )}
-
                 <form onSubmit={verifyOtp} noValidate>
                   <div className="ns-auth-field">
-                    <label htmlFor="seller-register-otp">
-                      6-Digit OTP
+                    <label htmlFor="seller-email-otp">
+                      Email Verification OTP
                     </label>
 
                     <input
                       ref={otpInputRef}
-                      id="seller-register-otp"
+                      id="seller-email-otp"
                       type="text"
-                      value={otp}
+                      value={emailOtp}
                       onChange={(event) => {
-                        setOtp(
-                          event.target.value
-                            .replace(/\D/g, "")
-                            .slice(0, 6)
+                        setEmailOtp(
+                          event.target.value.replace(/\D/g, "").slice(0, 6)
                         );
-
-                        setErrors({});
+                        setErrors((previous) => ({
+                          ...previous,
+                          emailOtp: "",
+                        }));
                       }}
-                      placeholder="Enter 123456 for the demo"
+                      placeholder="Enter email OTP"
                       inputMode="numeric"
-                      autoComplete="one-time-code"
                       maxLength={6}
-                      aria-invalid={Boolean(errors.otp)}
                     />
 
-                    {errors.otp && (
-                      <small className="ns-auth-error">
-                        {errors.otp}
-                      </small>
+                    {errors.emailOtp && (
+                      <small className="ns-auth-error">{errors.emailOtp}</small>
+                    )}
+                  </div>
+
+                  <div className="ns-auth-field">
+                    <label htmlFor="seller-phone-otp">
+                      Mobile Verification OTP
+                    </label>
+
+                    <input
+                      id="seller-phone-otp"
+                      type="text"
+                      value={phoneOtp}
+                      onChange={(event) => {
+                        setPhoneOtp(
+                          event.target.value.replace(/\D/g, "").slice(0, 6)
+                        );
+                        setErrors((previous) => ({
+                          ...previous,
+                          phoneOtp: "",
+                        }));
+                      }}
+                      placeholder="Enter mobile OTP"
+                      inputMode="numeric"
+                      maxLength={6}
+                    />
+
+                    {errors.phoneOtp && (
+                      <small className="ns-auth-error">{errors.phoneOtp}</small>
                     )}
                   </div>
 
@@ -569,14 +640,14 @@ function Seller_Register() {
                     Verify &amp; Continue <span>→</span>
                   </button>
                 </form>
-
                 <p className="ns-auth-bottom">
                   <button
                     type="button"
                     className="ns-auth-back"
                     onClick={() => {
                       setOtpStep(false);
-                      setOtp("");
+                      setEmailOtp("");
+                      setPhoneOtp("");
                       setErrors({});
                       setMessage("");
                     }}

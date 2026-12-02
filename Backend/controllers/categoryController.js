@@ -141,26 +141,51 @@ export const getCategories = async(req, res) => {
 };
 
 // ADMIN: GET ALL CATEGORIES
+
+// ADMIN: GET ALL CATEGORIES WITH PRODUCT COUNTS
 export const getAllCategoriesAdmin = async(req, res) => {
     try {
         const categories = await Category.find()
             .populate("parentCategory", "name slug")
-            .sort({ sortOrder: 1, name: 1 });
+            .sort({ sortOrder: 1, name: 1 })
+            .lean();
+
+        // Count all products assigned to each category
+        const productCounts = await Product.aggregate([{
+            $group: {
+                _id: "$category",
+                productCount: { $sum: 1 }
+            }
+        }]);
+
+        const countMap = new Map(
+            productCounts.map((item) => [
+                String(item._id),
+                item.productCount
+            ])
+        );
+
+        const categoriesWithCounts = categories.map((category) => ({
+            ...category,
+            products: countMap.get(String(category._id)) || 0
+        }));
 
         return res.status(200).json({
             success: true,
-            count: categories.length,
-            categories,
+            count: categoriesWithCounts.length,
+            categories: categoriesWithCounts
         });
+
     } catch (error) {
         console.error("Admin get categories error:", error.message);
 
         return res.status(500).json({
             success: false,
-            message: "Unable to retrieve all categories",
+            message: "Unable to retrieve all categories"
         });
     }
 };
+
 
 // PUBLIC: GET CATEGORY BY SLUG
 export const getCategoryBySlug = async(req, res) => {

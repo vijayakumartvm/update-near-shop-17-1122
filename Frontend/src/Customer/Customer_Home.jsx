@@ -187,7 +187,12 @@ export default function Customer_Home() {
           )}% OFF`
           : "",
       image: product.images?.[0]
-        ? `${BACKEND_URL}${product.images[0]}`
+        ? (
+          product.images[0].startsWith("data:") ||
+            product.images[0].startsWith("http")
+            ? product.images[0]
+            : `${BACKEND_URL}${product.images[0]}`
+        )
         : localImage?.image || "",
       seller: product.seller?.storeName || "NearShop Seller",
       stock: product.stock,
@@ -206,7 +211,7 @@ export default function Customer_Home() {
   //         selectedCategory.toLowerCase()
   //     );
 
-  
+
   const categoryMap = {
     Vegetables: ["Vegetables"],
     Fruits: ["Fruits"],
@@ -241,51 +246,54 @@ export default function Customer_Home() {
         )
       );
 
-  function addToCart(product) {
-    const CART_KEY = "nearshop-cart";
 
-    try {
-      const savedCart = JSON.parse(
-        localStorage.getItem(CART_KEY) || "[]"
-      );
 
-      const cart = Array.isArray(savedCart) ? savedCart : [];
+ async function addToCart(product) {
+  try {
+    const token =
+      localStorage.getItem("nearshopCustomerToken") ||
+      localStorage.getItem("nearshop-token");
 
-      const cartProduct = {
-        id: `home-${product.category}-${product.id}`,
-        productId: product.id,
-        category: product.category,
-        name: product.name,
-        unit: product.weight || "1 item",
-        seller: product.seller || "NearShop Seller",
-        price: Number(product.price) || 0,
-        mrp: Number(product.oldPrice ?? product.price) || 0,
-        image: product.image,
-        quantity: 1,
-      };
-
-      const existing = cart.find(
-        (item) => item.id === cartProduct.id
-      );
-
-      const updatedCart = existing
-        ? cart.map((item) =>
-          item.id === cartProduct.id
-            ? {
-              ...item,
-              quantity: Number(item.quantity || 1) + 1,
-            }
-            : item
-        )
-        : [...cart, cartProduct];
-
-      localStorage.setItem(CART_KEY, JSON.stringify(updatedCart));
-
-      navigate("/Add_to_card");
-    } catch (error) {
-      console.error("Unable to add product to cart:", error);
+    if (!token) {
+      notify("Please login to your customer account");
+      navigate("/customer/login");
+      return;
     }
+
+    if (!product?.id || !/^[a-f\d]{24}$/i.test(String(product.id))) {
+      notify("Invalid MongoDB product ID");
+      console.error("Invalid product:", product);
+      return;
+    }
+
+    const response = await fetch(`${API_URL}/cart/items`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        productId: product.id,
+        quantity: 1,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Unable to add product to cart");
+    }
+
+    window.dispatchEvent(new Event("nearshop-cart-updated"));
+
+    notify("Product added to cart successfully");
+    navigate("/Add_to_card");
+
+  } catch (error) {
+    console.error("Add to cart error:", error);
+    notify(error.message || "Unable to add product to cart");
   }
+}
 
 
   function makeSlug(value) {
@@ -296,24 +304,16 @@ export default function Customer_Home() {
       .replace(/\s+/g, "-");
   }
 
-
-  function openProduct(product) {
-    if (!product || !product.id) {
-      console.error("Product ID is missing:", product);
-      return;
-    }
-
-    const categorySlug = (product.category || "vegetables")
-      .toLowerCase()
-      .trim()
-      .replace(/&/g, "")
-      .replace(/\s+/g, "-");
-
-    navigate(
-      `/category/${categorySlug}/product/${product.id}`
-    );
+function openProduct(product) {
+  if (!product?.id) {
+    notify("Product ID is missing");
+    return;
   }
 
+  const categorySlug = makeSlug(product.category || "vegetables");
+
+  navigate(`/category/${categorySlug}/product/${product.id}`);
+}
 
 
   return (

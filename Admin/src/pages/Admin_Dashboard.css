@@ -1237,3 +1237,301 @@
 .nd-approvals-panel .nd-table td:nth-child(4) {
     width: 24%;
 }
+
+
+/* =========================================
+   NEARSHOP DASHBOARD V3 - SMOOTH ANIMATIONS
+   Preserve original green and white theme
+========================================= */
+
+@keyframes ndFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(18px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes ndFadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes ndCardPop {
+    0% {
+        opacity: 0;
+        transform: translateY(20px) scale(0.97);
+    }
+    70% {
+        transform: translateY(-2px) scale(1.005);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes ndDonutPop {
+    from {
+        opacity: 0;
+        transform: rotate(-90deg) scale(0.75);
+    }
+    to {
+        opacity: 1;
+        transform: rotate(-90deg) scale(1);
+    }
+}
+
+@keyframes ndProgress {
+    from {
+        transform: scaleX(0);
+    }
+    to {
+        transform: scaleX(1);
+    }
+}
+
+@keyframes ndChartDraw {
+    from {
+        opacity: 0;
+        stroke-dashoffset: 1200;
+    }
+    to {
+        opacity: 1;
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes ndMiniBar {
+    from {
+        transform: scaleY(0);
+    }
+    to {
+        transform: scaleY(1);
+    }
+}
+
+
+/* Welcome heading */
+
+.near-dashboard .nd-welcome {
+    animation: ndFadeUp 0.55s ease both;
+}
+
+
+/* Statistics cards */
+
+.near-dashboard .nd-stat-card {
+    animation: ndCardPop 0.65s ease both;
+    transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.near-dashboard .nd-stat-card:nth-child(1) {
+    animation-delay: 0.05s;
+}
+
+.near-dashboard .nd-stat-card:nth-child(2) {
+    animation-delay: 0.12s;
+}
+
+.near-dashboard .nd-stat-card:nth-child(3) {
+    animation-delay: 0.19s;
+}
+
+.near-dashboard .nd-stat-card:nth-child(4) {
+    animation-delay: 0.26s;
+}
+
+.near-dashboard .nd-stat-card:hover {
+    transform: translateY(-5px);
+    border-color: #d7ebdc;
+    box-shadow: 0 9px 24px rgba(25, 77, 40, 0.09);
+}
+
+
+/* Mini chart bars */
+
+.near-dashboard .nd-mini-chart span {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    animation: ndMiniBar 0.7s ease forwards;
+}
+
+.near-dashboard .nd-mini-chart span:nth-child(1) {
+    animation-delay: 0.2s;
+}
+
+.near-dashboard .nd-mini-chart span:nth-child(2) {
+    animation-delay: 0.3s;
+}
+
+.near-dashboard .nd-mini-chart span:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+.near-dashboard .nd-mini-chart span:nth-child(4) {
+    animation-delay: 0.5s;
+}
+
+.near-dashboard .nd-mini-chart span:nth-child(5) {
+    animation-delay: 0.6s;
+}
+
+.near-dashboard .nd-mini-chart span:nth-child(6) {
+    animation-delay: 0.7s;
+}
+
+
+/* Analytics panels */
+
+.near-dashboard .nd-analytics-grid>.nd-panel {
+    animation: ndFadeUp 0.7s ease both;
+}
+
+.near-dashboard .nd-analytics-grid>.nd-panel:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+
+/* Sales chart */
+
+.near-dashboard .nd-chart-svg {
+    animation: ndFadeIn 0.8s ease both;
+}
+
+.near-dashboard .nd-chart-svg polyline,
+.near-dashboard .nd-chart-svg path {
+    stroke-dasharray: 1200;
+    stroke-dashoffset: 1200;
+    animation: ndChartDraw 1.8s ease forwards;
+    animation-delay: 0.25s;
+}
+
+.near-dashboard .nd-chart-months {
+    animation: ndFadeIn 1s ease both;
+    animation-delay: 0.4s;
+}
+
+
+/* Order status donut */
+
+.near-dashboard .nd-donut {
+    animation: ndDonutPop 0.85s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+
+/* Order progress bars */
+
+.near-dashboard .nd-status-fill {
+    transform: scaleX(0);
+    transform-origin: left;
+    animation: ndProgress 1.1s ease forwards;
+    animation-delay: 0.35s;
+}
+
+
+/* Order status content */
+
+.near-dashboard .nd-status-summary {
+    animation: ndFadeIn 0.8s ease both;
+    animation-delay: 0.25s;
+}
+
+.near-dashboard .nd-status-row {
+    animation: ndFadeUp 0.5s ease both;
+}
+
+.near-dashboard .nd-status-row:nth-child(2) {
+    animation-delay: 0.08s;
+}
+
+.near-dashboard .nd-status-row:nth-child(3) {
+    animation-delay: 0.16s;
+}
+
+.near-dashboard .nd-status-row:nth-child(4) {
+    animation-delay: 0.24s;
+}
+
+.near-dashboard .nd-status-bottom {
+    animation: ndFadeUp 0.6s ease both;
+    animation-delay: 0.35s;
+}
+
+
+/* Tables */
+
+.near-dashboard .nd-table-panel {
+    animation: ndFadeUp 0.7s ease both;
+}
+
+.near-dashboard .nd-bottom-grid>.nd-table-panel:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.near-dashboard .nd-table tbody tr {
+    animation: ndFadeUp 0.45s ease both;
+}
+
+.near-dashboard .nd-table tbody tr:nth-child(2) {
+    animation-delay: 0.08s;
+}
+
+.near-dashboard .nd-table tbody tr:nth-child(3) {
+    animation-delay: 0.16s;
+}
+
+.near-dashboard .nd-table tbody tr:nth-child(4) {
+    animation-delay: 0.24s;
+}
+
+
+/* Smooth hover effects */
+
+.near-dashboard .nd-panel {
+    transition: box-shadow 0.3s ease;
+}
+
+.near-dashboard .nd-panel:hover {
+    box-shadow: 0 7px 22px rgba(25, 77, 40, 0.07);
+}
+
+.near-dashboard .nd-date-button,
+.near-dashboard .nd-period-button,
+.near-dashboard .nd-more-button,
+.near-dashboard .nd-view-all,
+.near-dashboard .nd-review-button,
+.near-dashboard .nd-status-bottom button {
+    transition: color 0.25s ease, background 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+}
+
+.near-dashboard .nd-review-button:hover,
+.near-dashboard .nd-status-bottom button:hover {
+    transform: translateY(-2px);
+}
+
+.near-dashboard .nd-table tbody tr {
+    transition: background 0.25s ease;
+}
+
+
+/* Accessibility: respect reduced motion settings */
+
+@media (prefers-reduced-motion: reduce) {
+    .near-dashboard *,
+    .near-dashboard *::before,
+    .near-dashboard *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+        transform: none !important;
+        stroke-dashoffset: 0 !important;
+    }
+}
